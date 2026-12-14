@@ -79,9 +79,14 @@ export async function insertCertificates(certs: any[]) {
   }
 }
 
-export async function upsertCertificate(cert: any) {
+export async function upsertCertificate(cert: any, options: { insertOnly?: boolean } = {}) {
   try {
     const dbCert = mapCertToDb(cert);
+    if (options.insertOnly) {
+      // New issuance: never update an existing row, so a known id cannot be used to overwrite another certificate.
+      const inserted = await db.insert(issuedCertificates).values(dbCert).returning();
+      return mapDbToCert(inserted[0]);
+    }
     const result = await db
       .insert(issuedCertificates)
       .values(dbCert)

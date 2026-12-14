@@ -1901,6 +1901,41 @@ Prepared for regional trade accreditation and ASF Green Zone maintenance.`,
     }
   },
 
+  /**
+   * Removes cached farmer, account and message data from this device at logout.
+   * Shared barangay tablets must not keep another user's registry data in plain storage.
+   * Unsynced queue items are kept (they are owner-checked before upload); the IndexedDB
+   * record caches are cleared only when nothing is waiting to sync.
+   */
+  async clearSensitiveLocalData(): Promise<void> {
+    const personalKeys = [
+      STORAGE_KEYS.SWINE,
+      STORAGE_KEYS.ACCOUNTS,
+      STORAGE_KEYS.MESSAGES,
+      STORAGE_KEYS.CERT_ISSUED,
+      STORAGE_KEYS.TRANSMITTAL_LETTERS,
+      STORAGE_KEYS.BIOSECURITY_AUDITS,
+      STORAGE_KEYS.BIOSECURITY_INCIDENTS,
+      STORAGE_KEYS.MARKETING_ALERTS,
+      STORAGE_KEYS.TAKEOFF_RECORDS,
+      STORAGE_KEYS.LEGAL_IMPORT_HISTORY,
+      STORAGE_KEYS.CURRENT_USER,
+    ];
+    for (const key of personalKeys) {
+      try { localStorage.removeItem(key); } catch { /* storage unavailable */ }
+    }
+    try {
+      const pending = await indexedDbService.getPendingSyncQueue();
+      if (pending.length === 0) {
+        for (const store of ['swineRecords', 'farmers', 'users', 'messages', 'certificates']) {
+          await indexedDbService.clear(store);
+        }
+      }
+    } catch (err) {
+      console.warn('Could not clear offline record cache at logout:', err);
+    }
+  },
+
   resetToDefaults(): void {
     localStorage.clear();
     window.location.reload();

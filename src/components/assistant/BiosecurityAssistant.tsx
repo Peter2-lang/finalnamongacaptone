@@ -807,7 +807,7 @@ export const BiosecurityAssistant: React.FC<BiosecurityAssistantProps> = ({
                     <textarea
                       ref={inputRef}
                       rows={2}
-                      maxLength={8000}
+                      maxLength={isPublicMode ? 2000 : 8000}
                       aria-label="Message the assistant"
                       onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void handleSendMessage();}}}
                       value={inputMessage}

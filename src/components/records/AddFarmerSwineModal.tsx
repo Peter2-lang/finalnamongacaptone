@@ -42,7 +42,7 @@ export function AddFarmerSwineModal({ source, barangays, user, onClose, onSaved 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
-    const useCachedProfile = () => {
+    const applyCachedProfile = () => {
       setOfflineProfile(true);
       setFarmer({
         id: farmerId,
@@ -54,14 +54,14 @@ export function AddFarmerSwineModal({ source, barangays, user, onClose, onSaved 
       });
     };
     if (storageService.isEffectiveOffline()) {
-      useCachedProfile();
+      applyCachedProfile();
       setLoading(false);
     } else {
       loadRegistrationFarmer(farmerId, AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]))
         .then(result => { if (!controller.signal.aborted) setFarmer(result); })
         .catch(error => {
           if (controller.signal.aborted) return;
-          if (storageService.isEffectiveOffline()) useCachedProfile();
+          if (storageService.isEffectiveOffline()) applyCachedProfile();
           else setError(error.message);
         })
         .finally(() => { if (!controller.signal.aborted) setLoading(false); });

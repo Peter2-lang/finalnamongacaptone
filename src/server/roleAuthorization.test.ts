@@ -122,3 +122,24 @@ test('public database failures are 503, never fabricated zero counts or private 
  try { const response=await fetch(base+'/api/public/registry-summary');assert.equal(response.status,503);const body=await response.json();assert.equal(body.activeSwine,undefined);assert.equal(JSON.stringify(body).includes('private connection'),false); }
  finally {publicDatabaseError=false;}
 });
+
+test('agents cannot read official certificate reports',async()=>{
+ role='agent';barangay='';
+ const response=await request('/api/reports/official');assert.equal(response.status,403);
+ role='admin';barangay='Ambacon';
+});
+
+test('account updates cannot self-escalate role or permissions',async()=>{
+ role='admin';
+ assert.equal((await request(`/api/accounts/${userId}`,'PUT',{permissions:['swine_records.permanent_delete']})).status,403,'self permission grant');
+ assert.equal((await request(`/api/accounts/${userId}`,'PUT',{role:'super_admin'})).status,403,'self role change');
+ assert.equal((await request(`/api/accounts/${userId}`,'PUT',{role:'root'})).status,400,'unknown role');
+});
+
+test('login is rate limited per client and account',async()=>{
+ let last=0;
+ for(let attempt=0;attempt<9;attempt++){
+  last=(await fetch(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'ratelimit@example.invalid'})})).status;
+ }
+ assert.equal(last,429);
+});

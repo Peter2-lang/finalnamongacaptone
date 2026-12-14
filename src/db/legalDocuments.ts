@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import type { ASFRegulatoryDocument } from '../types.ts';
+import { printedImportIssues } from '../services/legalTextOnly.ts';
 
 // Table DDL belongs to versioned SQL (migration 012 and reviewed proposals).
 
@@ -15,7 +16,9 @@ export function isLegalDocument(value: unknown): value is ASFRegulatoryDocument 
     'type' in value && typeof value.type === 'string' &&
     'articles' in value && Array.isArray(value.articles) &&
     (document.status === undefined || validStatuses.has(document.status)) &&
-    (document.sourceCompleteness === undefined || validCompleteness.has(document.sourceCompleteness));
+    (document.sourceCompleteness === undefined || validCompleteness.has(document.sourceCompleteness)) &&
+    // Printed-text imports must pass the reviewed-text checks on the server, not only in the browser.
+    printedImportIssues(document as Parameters<typeof printedImportIssues>[0]).length === 0;
 }
 
 export function hasVerifiableSourceAttachment(document: ASFRegulatoryDocument): boolean {

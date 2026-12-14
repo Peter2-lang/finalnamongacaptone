@@ -696,6 +696,7 @@ export default function App() {
     setCurrentRole('landing');
     setCurrentUser(null);
     storageService.setCurrentUser(null as any);
+    void storageService.clearSensitiveLocalData();
     navigateTo('/');
   };
 

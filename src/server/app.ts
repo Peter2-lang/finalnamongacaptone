@@ -136,6 +136,9 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
     console.error('[CONFIG] database_configuration_invalid', { ...getDatabaseDiagnostic(error), connection: getDatabaseConnectionInfo() });
   }
 
+  // Vercel sits in front of the function; trust one proxy hop so req.ip is the client address.
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
   app.use(express.json({ limit: '4mb' }));
   app.use(express.urlencoded({ extended: true, limit: '4mb' }));
 
@@ -655,8 +658,27 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
     });
   };
 
-  app.post('/api/auth/login', handleLogin());
-  app.post('/api/auth/superadmin-login', handleLogin('super_admin'));
+  // Brute-force protection. In-memory, so each serverless instance counts separately:
+  // replace with a shared store (e.g. Upstash/Vercel KV) for a hard global limit.
+  const loginAttempts = new Map<string, { count: number; reset: number }>();
+  const limitLogin: express.RequestHandler = (req, res, next) => {
+    const now = Date.now();
+    for (const [key, entry] of loginAttempts) if (entry.reset <= now) loginAttempts.delete(key);
+    const ip = req.ip || 'unknown';
+    const identifier = String(req.body?.email || req.body?.username || '').trim().toLowerCase();
+    for (const [key, max] of [[`ip:${ip}`, 30], [`acct:${ip}:${identifier}`, 8]] as const) {
+      const entry = loginAttempts.get(key) || { count: 0, reset: now + 15 * 60_000 };
+      if (++entry.count > max) {
+        res.setHeader('Retry-After', Math.ceil((entry.reset - now) / 1000));
+        res.status(429).json({ success: false, error: 'Too many sign-in attempts. Please wait a few minutes and try again.' });
+        return;
+      }
+      loginAttempts.set(key, entry);
+    }
+    next();
+  };
+  app.post('/api/auth/login', limitLogin, handleLogin());
+  app.post('/api/auth/superadmin-login', limitLogin, handleLogin('super_admin'));
 
   app.get('/api/auth/profile', async (req, res) => {
     const authenticated = getUserSecurityContext(req);
@@ -1055,10 +1077,37 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
       if (current.role === 'super_admin' && !admin.isSuperAdmin) {
         return res.status(403).json({ success: false, error: 'Only a Super Admin can modify a Super Admin account.' });
       }
-      const payload = { ...req.body, id, authUserId: current.authUserId };
-      if (payload.role === 'super_admin' && !admin.isSuperAdmin) {
-        return res.status(403).json({ success: false, error: 'Administrators cannot assign the Super Admin role.' });
+      const body = (req.body && typeof req.body === 'object') ? req.body : {};
+      const isSelf = Boolean(current.authUserId && current.authUserId === admin.userId);
+      const roleChanged = body.role !== undefined && body.role !== current.role;
+      const permissionsChanged = body.permissions !== undefined &&
+        JSON.stringify([...(body.permissions || [])].sort()) !== JSON.stringify([...(current.permissions || [])].sort());
+      if (!['super_admin', 'admin', 'focal', 'agent'].includes(body.role ?? current.role)) {
+        return res.status(400).json({ success: false, error: 'Invalid role.' });
       }
+      if (body.permissions !== undefined && (!Array.isArray(body.permissions) || body.permissions.some((p: unknown) => typeof p !== 'string'))) {
+        return res.status(400).json({ success: false, error: 'Permissions must be a list of permission names.' });
+      }
+      if (isSelf && (roleChanged || permissionsChanged)) {
+        return res.status(403).json({ success: false, error: 'You cannot change your own role or permissions.' });
+      }
+      if (!admin.isSuperAdmin) {
+        if (current.role === 'admin' && !isSelf) {
+          return res.status(403).json({ success: false, error: 'Only a Super Admin can modify another Administrator account.' });
+        }
+        if (roleChanged && ['admin', 'super_admin'].includes(body.role)) {
+          return res.status(403).json({ success: false, error: 'Only a Super Admin can assign Administrator roles.' });
+        }
+        if (permissionsChanged) {
+          return res.status(403).json({ success: false, error: 'Only a Super Admin can grant or revoke permissions.' });
+        }
+      }
+      // Allow-list editable fields and merge onto the stored profile so partial updates never reset role/permissions.
+      const editable = ['username', 'name', 'fullName', 'email', 'phone', 'contactNo', 'role', 'permissions', 'assignedBarangay', 'barangay_id', 'active', 'avatarUrl'] as const;
+      const changes: Record<string, unknown> = {};
+      for (const key of editable) if (body[key] !== undefined) changes[key] = body[key];
+      const payload: any = { ...current, ...changes, id: current.id, authUserId: current.authUserId };
+      if (payload.active === undefined) payload.active = current.active !== false && current.isActive !== false;
       if (!current.authUserId) {
         payload.authUserId = await inviteAuthUser(String(payload.email || current.email).trim().toLowerCase(), {
           username: payload.username || current.username,
@@ -1088,8 +1137,11 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
     const { id } = req.params;
     try {
       const target = await getUserByUsernameOrEmail(id);
-      if (target?.role === 'super_admin' && !admin.isSuperAdmin) {
-        return res.status(403).json({ success: false, error: 'Only a Super Admin can remove a Super Admin account.' });
+      if ((target?.role === 'super_admin' || target?.role === 'admin') && !admin.isSuperAdmin) {
+        return res.status(403).json({ success: false, error: 'Only a Super Admin can remove an Administrator account.' });
+      }
+      if (target?.authUserId && target.authUserId === admin.userId) {
+        return res.status(403).json({ success: false, error: 'You cannot remove your own account.' });
       }
       let authUserId = target?.authUserId;
       if (!target && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
@@ -2440,8 +2492,9 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
           createdBy: user.userId,
           createdByRole: user.role,
         },
-        id: cert.id || `cert-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-      });
+        // Always server-generated: a client-supplied id must never overwrite an existing certificate.
+        id: `cert-${randomUUID()}`,
+      }, { insertOnly: true });
       return res.status(201).json({ success: true, data: saved });
     } catch (err: any) {
       console.error('Error issuing certificate:', err);
@@ -2576,6 +2629,9 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
     const startDate = (req.query.startDate as string) || (req.query.dateFrom as string);
     const endDate = (req.query.endDate as string) || (req.query.dateTo as string);
 
+    if (!user.isAdmin && !user.isFocal) {
+      return res.status(403).json({ success: false, error: 'Only administrators and assigned Focal Persons can view official reports.' });
+    }
     if (user.isFocal && !user.assignedBarangay) {
       return res.status(403).json({ success: false, error: 'Your account must be assigned to a barangay to view reports.' });
     }
@@ -3628,7 +3684,8 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
           } else if (operation === 'update') {
             const existing = await getSwineRecordById(entityId);
             if (!existing) {
-              results.push({ clientOperationId, entityId, success: true });
+              // Report the lost edit instead of acknowledging it, so the Sync Center shows it as failed.
+              results.push({ clientOperationId, entityId, success: false, error: 'This record no longer exists on the server (it may have been deleted). Your offline change was not applied.' });
               continue;
             }
             if ((user.isFocal && existing.barangay.toLowerCase() !== user.assignedBarangay.toLowerCase()) ||
@@ -3814,7 +3871,8 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
     if (++entry.count > 20) { res.setHeader('Retry-After', Math.ceil((entry.reset - now) / 1000)); res.status(429).json({ success: false, error: 'Too many requests. Please try again in a minute.' }); return; }
     chatRequests.set(key, entry);
     const message: unknown = req.body?.message;
-    if (typeof message !== 'string' || !message.trim() || message.length > 8000) { res.status(400).json({ success: false, error: 'Enter a message of 1–8000 characters.' }); return; }
+    const maxLength = req.path === '/api/public/assistant/chat' ? 2000 : 8000;
+    if (typeof message !== 'string' || !message.trim() || message.length > maxLength) { res.status(400).json({ success: false, error: `Enter a message of 1–${maxLength} characters.` }); return; }
     next();
   };
   app.post(['/api/public/assistant/chat', '/api/assistant/chat'], limitChat);
