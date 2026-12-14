@@ -572,7 +572,7 @@ export const BiosecurityAssistant: React.FC<BiosecurityAssistantProps> = ({
                   <h2 className="text-[13.5px] font-black tracking-tight text-white truncate">
                     DA Hinunangan
                   </h2>
-                  <span className="text-[9px] px-1.5 py-0.2 rounded-full font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                  <span className="text-[10px] px-1.5 py-0.2 rounded-full font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                     {isPublicMode ? translateInterfaceText("Public Info") : isSuperAdmin ? translateInterfaceText("Super Admin") : 'Live'}
                   </span>
                 </div>
@@ -656,7 +656,7 @@ export const BiosecurityAssistant: React.FC<BiosecurityAssistantProps> = ({
                       </div>
                     </div>
 
-                    <span className="text-[9.5px] text-stone-400 mt-1 px-1">
+                    <span className="text-[10px] text-stone-400 mt-1 px-1">
                       {msg.source==='database' ? (language==='ceb'?'Pangutana sa database · ':language==='fil'?'Query sa database · ':'Database query · ') : msg.source==='ai' ? 'AI · ' : ''}{msg.timestamp}
                     </span>
 

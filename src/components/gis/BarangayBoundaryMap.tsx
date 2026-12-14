@@ -227,7 +227,7 @@ export const BarangayBoundaryMap: React.FC<BarangayBoundaryMapProps> = ({
         const vertexIcon = L.divIcon({
           className: 'boundary-vertex-icon',
           html: `
-            <div style="background: white; border: 2px solid ${color}; width: 18px; height: 18px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: bold; color: #1c1917; box-shadow: 0 1px 4px rgba(0,0,0,0.35);">
+            <div style="background: white; border: 2px solid ${color}; width: 18px; height: 18px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: bold; color: #1c1917; box-shadow: 0 1px 4px rgba(0,0,0,0.35);">
               ${idx + 1}
             </div>
           `,

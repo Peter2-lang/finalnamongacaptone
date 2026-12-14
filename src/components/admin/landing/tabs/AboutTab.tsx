@@ -297,7 +297,7 @@ export const AboutTab: React.FC<AboutTabProps> = ({ config, onChange, onOpenMedi
                             className="w-full h-full object-cover"
                             referrerPolicy="no-referrer"
                           />
-                          <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded text-[8px] font-bold bg-black/70 text-white">
+                          <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-black/70 text-white">
                             {item.category}
                           </span>
                         </div>

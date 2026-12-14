@@ -273,7 +273,7 @@ export const CertificateLogoCustomizer: React.FC<CertificateLogoCustomizerProps>
                     <SealBagongPilipinas className="w-5 h-5" />
                   </div>
                   <span className="text-[11px] font-bold text-blue-900">Barangay Nava</span>
-                  <span className="text-[9px] text-blue-600">3 Seals (Nava + Mun + BP)</span>
+                  <span className="text-[10px] text-blue-600">3 Seals (Nava + Mun + BP)</span>
                 </button>
 
                 <button
@@ -285,7 +285,7 @@ export const CertificateLogoCustomizer: React.FC<CertificateLogoCustomizerProps>
                     <SealBarangay barangayName="NUEVA ESPERANZA" className="w-6 h-6" />
                   </div>
                   <span className="text-[11px] font-bold text-amber-900">Nueva Esperanza</span>
-                  <span className="text-[9px] text-amber-700">1 Seal + Watermark</span>
+                  <span className="text-[10px] text-amber-700">1 Seal + Watermark</span>
                 </button>
 
                 <button
@@ -298,7 +298,7 @@ export const CertificateLogoCustomizer: React.FC<CertificateLogoCustomizerProps>
                     <SealMunicipality className="w-5 h-5" />
                   </div>
                   <span className="text-[11px] font-bold text-emerald-900">Barangay Tuburan</span>
-                  <span className="text-[9px] text-emerald-700">Tuburan + Mun Seals</span>
+                  <span className="text-[10px] text-emerald-700">Tuburan + Mun Seals</span>
                 </button>
 
                 <button
@@ -311,7 +311,7 @@ export const CertificateLogoCustomizer: React.FC<CertificateLogoCustomizerProps>
                     <SealMunicipality className="w-5 h-5" />
                   </div>
                   <span className="text-[11px] font-bold text-slate-900">MAO / DA Office</span>
-                  <span className="text-[9px] text-slate-600">DA + Mun + BP</span>
+                  <span className="text-[10px] text-slate-600">DA + Mun + BP</span>
                 </button>
               </div>
             </div>

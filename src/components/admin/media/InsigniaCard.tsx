@@ -232,7 +232,7 @@ export const InsigniaCard: React.FC<InsigniaCardProps> = ({
             <GripVertical className="w-4 h-4 text-stone-400 cursor-grab" />
           </span>
           <span className="font-mono text-[10px] font-bold text-stone-600">#{index + 1}</span>
-          <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase tracking-wide bg-stone-200/80 text-stone-700">
+          <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wide bg-stone-200/80 text-stone-700">
             {logo.category || 'Institutional'}
           </span>
         </div>
@@ -250,7 +250,7 @@ export const InsigniaCard: React.FC<InsigniaCardProps> = ({
             }`}
           >
             <Smartphone className="w-3 h-3" />
-            <span className="text-[9px] font-mono">{logo.mobileVisible ? translateInterfaceText("ON") : translateInterfaceText("OFF")}</span>
+            <span className="text-[10px] font-mono">{logo.mobileVisible ? translateInterfaceText("ON") : translateInterfaceText("OFF")}</span>
           </button>
 
           {/* Visibility badge */}
@@ -299,7 +299,7 @@ export const InsigniaCard: React.FC<InsigniaCardProps> = ({
           )}
 
           {/* Source Tag in bottom left of preview */}
-          <span className="absolute bottom-1.5 left-2 px-1.5 py-0.5 rounded text-[9px] font-bold bg-black/60 text-white backdrop-blur-xs">
+          <span className="absolute bottom-1.5 left-2 px-1.5 py-0.5 rounded text-[10px] font-bold bg-black/60 text-white backdrop-blur-xs">
             {isCustomImage ? '📁 Custom Graphic' : '🛡️ Official Vector Seal'}
           </span>
         </div>

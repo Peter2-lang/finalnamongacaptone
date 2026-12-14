@@ -849,39 +849,39 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
             {/* 4 Real-time Biosecurity Indicators */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="p-5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 space-y-1">
+              <div className="min-w-0 p-4 sm:p-5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 space-y-1">
                 <div className="flex items-center justify-between text-xs text-emerald-300 font-semibold">
                   <span>Approved Assessments</span>
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
                 </div>
-                <div className="text-2xl sm:text-3xl font-black text-white">{registry?.assessedBarangays ?? pendingValue}</div>
+                <div className="text-lg sm:text-2xl lg:text-3xl font-black leading-tight break-words text-white">{registry?.assessedBarangays ?? pendingValue}</div>
                 <div className="text-[11px] text-emerald-100/70">Barangays with verified assessments</div>
               </div>
 
-              <div className="p-5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 space-y-1">
+              <div className="min-w-0 p-4 sm:p-5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 space-y-1">
                 <div className="flex items-center justify-between text-xs text-emerald-300 font-semibold">
                   <span>Active Outbreaks</span>
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
                 </div>
-                <div className="text-2xl sm:text-3xl font-black text-emerald-300">No Verified Data</div>
+                <div className="text-lg sm:text-2xl lg:text-3xl font-black leading-tight break-words text-emerald-300">No Verified Data</div>
                 <div className="text-[11px] text-emerald-100/70">Outbreak reporting is not published</div>
               </div>
 
-              <div className="p-5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 space-y-1">
+              <div className="min-w-0 p-4 sm:p-5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 space-y-1">
                 <div className="flex items-center justify-between text-xs text-emerald-300 font-semibold">
                   <span>Configured Barangays</span>
                   <Layers className="w-4 h-4 text-emerald-400" />
                 </div>
-                <div className="text-2xl sm:text-3xl font-black text-white">{registry?.coveredBarangays ?? pendingValue}</div>
+                <div className="text-lg sm:text-2xl lg:text-3xl font-black leading-tight break-words text-white">{registry?.coveredBarangays ?? pendingValue}</div>
                 <div className="text-[11px] text-emerald-100/70">Official municipal registry directory</div>
               </div>
 
-              <div className="p-5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 space-y-1">
+              <div className="min-w-0 p-4 sm:p-5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 space-y-1">
                 <div className="flex items-center justify-between text-xs text-emerald-300 font-semibold">
                   <span>Quarantine Checkpoints</span>
                   <Activity className="w-4 h-4 text-emerald-400" />
                 </div>
-                <div className="text-2xl sm:text-3xl font-black text-white">No Verified Data</div>
+                <div className="text-lg sm:text-2xl lg:text-3xl font-black leading-tight break-words text-white">No Verified Data</div>
                 <div className="text-[11px] text-emerald-100/70">Checkpoint operations require verification</div>
               </div>
             </div>
@@ -1642,28 +1642,28 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         {selectedOrdinance.mandatorySetbacks.backyardDistanceMeters}m
                       </span>
                       <span className="text-[10px] text-emerald-700 font-bold block">Backyard Pen</span>
-                      <span className="text-[9px] text-stone-500">From houses</span>
+                      <span className="text-[10px] text-stone-500">From houses</span>
                     </div>
                     <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
                       <span className="text-base font-black text-emerald-900 block">
                         {selectedOrdinance.mandatorySetbacks.commercialDistanceMeters}m
                       </span>
                       <span className="text-[10px] text-emerald-700 font-bold block">Commercial Pen</span>
-                      <span className="text-[9px] text-stone-500">From built-up area</span>
+                      <span className="text-[10px] text-stone-500">From built-up area</span>
                     </div>
                     <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
                       <span className="text-base font-black text-emerald-900 block">
                         {selectedOrdinance.mandatorySetbacks.waterResourceDistanceMeters}m
                       </span>
                       <span className="text-[10px] text-emerald-700 font-bold block">Water Bodies</span>
-                      <span className="text-[9px] text-stone-500">From rivers/wells</span>
+                      <span className="text-[10px] text-stone-500">From rivers/wells</span>
                     </div>
                     <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-center">
                       <span className="text-base font-black text-emerald-900 block">
                         {selectedOrdinance.mandatorySetbacks.highwayDistanceMeters}m
                       </span>
                       <span className="text-[10px] text-emerald-700 font-bold block">Road Setback</span>
-                      <span className="text-[9px] text-stone-500">From public road</span>
+                      <span className="text-[10px] text-stone-500">From public road</span>
                     </div>
                   </div>
                 </div>
@@ -1687,7 +1687,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                             {(art as any).title || (art as any).heading || ''}
                           </span>
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase ${
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
                               art.mandateCategory === 'mandatory'
                                 ? 'bg-red-100 text-red-800'
                                 : art.mandateCategory === 'prohibitive'

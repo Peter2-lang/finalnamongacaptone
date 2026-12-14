@@ -33,7 +33,7 @@ const RenderLogoItem: React.FC<{ logo: CertificateLogoItem; defaultBarangay?: st
           referrerPolicy="no-referrer"
         />
       ) : (
-        <div className="grid h-full w-full place-items-center border border-dashed border-stone-400 p-1 text-center text-[8px] uppercase text-stone-500">
+        <div className="grid h-full w-full place-items-center border border-dashed border-stone-400 p-1 text-center text-[10px] uppercase text-stone-500">
           {label} not uploaded
         </div>
       )}

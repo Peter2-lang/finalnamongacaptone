@@ -70,7 +70,7 @@ const createSwineMarkerIcon = (isReadyToSell: boolean, tagId: string = '') => {
       <div style="background-color: ${bg}; color: white; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 2px solid white; box-shadow: 0 3px 6px rgba(0,0,0,0.4); font-size: 14px;">
         🐖
       </div>
-      <div style="background: rgba(24, 24, 27, 0.9); color: white; font-weight: 700; font-size: 9px; padding: 1px 4px; border-radius: 4px; border: 1px solid #3f3f46; white-space: nowrap; margin-top: 2px;">
+      <div style="background: rgba(24, 24, 27, 0.9); color: white; font-weight: 700; font-size: 10px; padding: 1px 4px; border-radius: 4px; border: 1px solid #3f3f46; white-space: nowrap; margin-top: 2px;">
         ${escapeHtml(tagId)}
       </div>
     </div>
@@ -91,7 +91,7 @@ const createFarmerMarkerIcon = (farmerName: string) => {
       <div style="background-color: #2563eb; color: white; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 1.5px solid white; box-shadow: 0 2px 5px rgba(0,0,0,0.35); font-size: 11px;">
         👤
       </div>
-      <div style="background: rgba(24, 24, 27, 0.9); color: white; font-weight: 700; font-size: 8px; padding: 1px 4px; border-radius: 4px; border: 1px solid #3f3f46; white-space: nowrap; margin-top: 2px;">
+      <div style="background: rgba(24, 24, 27, 0.9); color: white; font-weight: 700; font-size: 10px; padding: 1px 4px; border-radius: 4px; border: 1px solid #3f3f46; white-space: nowrap; margin-top: 2px;">
         ${escapeHtml(farmerName)}
       </div>
     </div>
@@ -130,7 +130,7 @@ const createBarangayTextLabel = (
       <div style="${bgStyle} padding: 2px 7px; border-radius: 6px; font-size: 11px; font-weight: 700; white-space: nowrap; font-family: system-ui, -apple-system, sans-serif; display: flex; align-items: center; gap: 4px; backdrop-blur: 4px; transition: all 0.2s ease;">
         <span style="width: 6px; height: 6px; border-radius: 50%; background: ${borderColor}; flex-shrink: 0;"></span>
         <span>${name}</span>
-        ${isUrban ? '<span style="font-size: 8px; font-weight: 800; opacity: 0.75; text-transform: uppercase;">• Urban</span>' : ''}
+        ${isUrban ? '<span style="font-size: 10px; font-weight: 800; opacity: 0.75; text-transform: uppercase;">• Urban</span>' : ''}
       </div>
     </div>
   `;
@@ -967,7 +967,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
       </div>
 
       {/* Top Right Controls & Search */}
-      <div className="absolute top-12 md:top-3 right-3 z-30 flex max-w-[calc(100%-1.5rem)] flex-wrap justify-end items-center gap-2">
+      <div className="absolute top-12 2xl:top-3 right-3 z-30 flex max-w-[calc(100%-1.5rem)] flex-wrap justify-end items-center gap-2">
         {/* Search Bar */}
         <div className="relative">
           <div className="flex items-center bg-stone-900/90 border border-stone-700 rounded-xl px-2.5 py-1.5 shadow-md backdrop-blur-md text-xs text-white">
@@ -1309,7 +1309,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
 
       {/* Selected Barangay Live Livestock Stats Card (Admin & Focal Inspector) */}
       {selectedBarangayData && (
-        <div className="absolute bottom-4 left-4 z-30 w-84 bg-stone-900/95 border border-stone-700 rounded-2xl p-4 shadow-2xl backdrop-blur-md text-white text-xs max-h-[85vh] overflow-y-auto">
+        <div className="absolute inset-x-2 bottom-2 z-[45] max-h-[60%] md:inset-x-auto md:left-14 md:top-36 md:bottom-auto md:z-30 md:w-84 md:max-h-[calc(100%-10rem)] bg-stone-900/95 border border-stone-700 rounded-2xl p-4 shadow-2xl backdrop-blur-md text-white text-xs overflow-y-auto">
           <div className="flex items-center justify-between pb-2 border-b border-stone-800">
             <div>
               <h4 className="font-bold text-sm text-emerald-400 flex items-center gap-1.5">
@@ -1393,7 +1393,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
       )}
 
       {/* Map Legend (Permanent / Collapsible) */}
-      <div className="absolute bottom-4 right-4 z-30">
+      <div className="absolute bottom-24 right-4 z-30">
         {isLegendOpen ? (
           <div className="bg-stone-900/95 border border-stone-700 rounded-2xl p-3 shadow-2xl backdrop-blur-md text-white text-xs w-64 space-y-2">
             <div className="flex items-center justify-between pb-1 border-b border-stone-800">
@@ -1445,7 +1445,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
                         <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#8b5cf6]" />Moderate (11–30)</div>
                         <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#22c55e]" />Low (1–10); zero = no heat</div>
                       </div>
-                      <p className="text-[9px] text-stone-400">Colors show active registered swine counts in the selected classifications.</p>
+                      <p className="text-[10px] text-stone-400">Colors show active registered swine counts in the selected classifications.</p>
                     </>
                   ) : (
                     <>

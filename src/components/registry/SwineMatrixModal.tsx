@@ -19,10 +19,17 @@ export const SwineMatrixModal: React.FC<SwineMatrixModalProps> = ({
   currentWeightKg,
   onApplyStage,
 }) => {
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+    <div role="dialog" aria-modal="true" aria-label="Swine growth matrix guide" className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
       <div className="bg-white rounded-3xl max-w-4xl w-full max-h-[90vh] shadow-2xl flex flex-col overflow-hidden border border-stone-200 animate-in zoom-in-95">
         {/* Modal Header */}
         <div className="bg-gradient-to-r from-emerald-900 via-teal-900 to-emerald-950 text-white p-6 flex items-center justify-between">
@@ -43,6 +50,8 @@ export const SwineMatrixModal: React.FC<SwineMatrixModalProps> = ({
             </div>
           </div>
           <button
+            type="button"
+            aria-label="Close guide"
             onClick={onClose}
             className="p-2 rounded-xl text-emerald-200 hover:text-white hover:bg-white/10 transition cursor-pointer"
           >

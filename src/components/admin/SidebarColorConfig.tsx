@@ -712,11 +712,11 @@ export const SidebarColorConfig: React.FC<SidebarColorConfigProps> = ({
 
                         <div>
                           <div className="text-[11px] font-bold text-stone-900 leading-tight line-clamp-1">{emblem.name}</div>
-                          <div className="text-[9px] text-stone-500 line-clamp-1">{emblem.subtitle}</div>
+                          <div className="text-[10px] text-stone-500 line-clamp-1">{emblem.subtitle}</div>
                         </div>
 
                         {isSelected && (
-                          <span className="text-[9px] font-bold text-emerald-800 bg-emerald-100 px-1.5 py-0.5 rounded-full"><InterfaceText source="Active" /></span>
+                          <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-1.5 py-0.5 rounded-full"><InterfaceText source="Active" /></span>
                         )}
                       </div>
                     </div>
@@ -981,7 +981,7 @@ export const SidebarColorConfig: React.FC<SidebarColorConfigProps> = ({
                   <div className="text-xs font-bold truncate" style={{ color: 'var(--sidebar-active-text)' }}>
                     Admin Valdez
                   </div>
-                  <div className="text-[9px] opacity-70 truncate" style={{ color: 'var(--sidebar-text)' }}>
+                  <div className="text-[10px] opacity-70 truncate" style={{ color: 'var(--sidebar-text)' }}>
                     MAO Head / Executive
                   </div>
                 </div>

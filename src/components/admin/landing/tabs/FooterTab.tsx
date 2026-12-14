@@ -491,7 +491,7 @@ export const FooterTab: React.FC<FooterTabProps> = ({ config, onChange, onOpenMe
                               {logo.name}
                             </span>
                             {isPrimary && (
-                              <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 shrink-0"><InterfaceText source="Primary" /></span>
+                              <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 shrink-0"><InterfaceText source="Primary" /></span>
                             )}
                           </div>
                           <span className="text-[10px] text-stone-400 truncate block font-mono">

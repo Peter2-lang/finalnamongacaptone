@@ -953,7 +953,7 @@ export const GoogleGisMap: React.FC<GoogleGisMapProps> = ({
                       >
                         🐖
                       </div>
-                      <div className="bg-stone-900/90 text-white font-bold text-[9px] px-1 py-0.2 rounded mt-0.5 border border-stone-700 whitespace-nowrap">
+                      <div className="bg-stone-900/90 text-white font-bold text-[10px] px-1 py-0.2 rounded mt-0.5 border border-stone-700 whitespace-nowrap">
                         {swine.pigIdTag || swine.earTagNo}
                       </div>
                     </div>
@@ -1220,7 +1220,7 @@ export const GoogleGisMap: React.FC<GoogleGisMapProps> = ({
                         <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#8b5cf6]" />Moderate (11–30)</div>
                         <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#22c55e]" />Low (1–10); zero = no heat</div>
                       </div>
-                      <p className="text-[9px] text-stone-400 mt-1">Colors show active registered swine counts in the selected classifications.</p>
+                      <p className="text-[10px] text-stone-400 mt-1">Colors show active registered swine counts in the selected classifications.</p>
                     </>
                   ) : (
                     <>
@@ -1228,7 +1228,7 @@ export const GoogleGisMap: React.FC<GoogleGisMapProps> = ({
                         HEATMAP INTENSITY ({heatmapMode.replace('_', ' ').toUpperCase()}):
                       </span>
                       <div className="h-2 w-full rounded bg-gradient-to-r from-emerald-500 via-amber-400 to-red-600" />
-                      <div className="flex justify-between text-[9px] text-stone-400 mt-0.5">
+                      <div className="flex justify-between text-[10px] text-stone-400 mt-0.5">
                         <span>Min: {heatmapData.minVal}</span>
                         <span>Max: {heatmapData.maxVal}</span>
                       </div>

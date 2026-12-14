@@ -959,7 +959,7 @@ export default function App() {
           style={{
             backgroundColor: displayRole !== 'landing' && colors?.backgroundColor ? colors.backgroundColor : undefined,
           }}
-          className="flex-1 min-h-0 w-full min-w-0 overflow-y-auto text-stone-900 relative z-10"
+          className="flex-1 min-h-0 w-full min-w-0 overflow-y-auto text-stone-900 relative"
         >
           <ModuleBoundary key={`${currentPath}:${moduleAttempt}`} retry={retryModule}><Suspense fallback={<ModuleLoader retry={retryModule}/>}>
             {displayRole === 'landing' ? (

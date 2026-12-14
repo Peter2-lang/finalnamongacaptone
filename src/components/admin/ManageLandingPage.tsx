@@ -357,7 +357,7 @@ export const ManageLandingPage: React.FC<ManageLandingPageProps> = ({
                         <span>{tab.label}</span>
                         {tab.badge && (
                           <span
-                            className={`px-1.5 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider ${
+                            className={`px-1.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider ${
                               isActive ? 'bg-emerald-950 text-emerald-300' : 'bg-slate-100 text-slate-600 border border-slate-200'
                             }`}
                           >

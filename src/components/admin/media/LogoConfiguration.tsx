@@ -760,7 +760,7 @@ export const LogoConfiguration: React.FC<LogoConfigurationProps> = ({
                   )}
 
                   {/* Badge indicating source */}
-                  <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md text-[9px] font-bold bg-white/90 shadow-2xs text-stone-600 border border-stone-200">
+                  <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md text-[10px] font-bold bg-white/90 shadow-2xs text-stone-600 border border-stone-200">
                     {logo.isCustomImage ? 'Custom Asset' : 'Vector Default'} • {logo.sizePx}px
                   </span>
                 </div>

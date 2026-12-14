@@ -121,7 +121,7 @@ export const SealBagongPilipinas: React.FC<{ className?: string; style?: React.C
     return (
       <div className="flex flex-col items-center">
         {sealGraphic}
-        <span className="text-[7.5px] font-black tracking-wider text-blue-950 uppercase mt-0.5 leading-tight text-center">
+        <span className="text-[10px] font-black tracking-wider text-blue-950 uppercase mt-0.5 leading-tight text-center">
           BAGONG PILIPINAS
         </span>
       </div>

@@ -3106,12 +3106,12 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                             Reg: {new Date(swine.registeredAt).toLocaleDateString()}
                           </span>
                           {swine.isSynced === false ? (
-                            <span className="inline-flex items-center gap-1 text-[9px] font-bold text-amber-800 bg-amber-100 px-1.5 py-0.2 rounded-full mt-0.5 border border-amber-300">
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-100 px-1.5 py-0.2 rounded-full mt-0.5 border border-amber-300">
                               <span className="w-1.5 h-1.5 rounded-full bg-amber-600 animate-pulse"></span>
                               {t('sync_badge_pending', 'Pending Sync')}
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-emerald-800 bg-emerald-50 px-1.5 py-0.2 rounded-full mt-0.5 border border-emerald-200">
+                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-800 bg-emerald-50 px-1.5 py-0.2 rounded-full mt-0.5 border border-emerald-200">
                               <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600" />
                               {t('sync_badge_synced', 'Synced')}
                             </span>
@@ -3173,7 +3173,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                       )}
                           {farmerKey && (
                             <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                              <span className="rounded-full bg-stone-100 px-1.5 py-0.5 text-[9px] font-semibold text-stone-600">
+                              <span className="rounded-full bg-stone-100 px-1.5 py-0.5 text-[10px] font-semibold text-stone-600">
                                 {farmerSwineCount}<InterfaceText source="swine" /></span>
                             </div>
                           )}
@@ -4360,7 +4360,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
 
               {/* Report Table */}
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse border border-stone-300 text-[9.5px]">
+                <table className="w-full text-left border-collapse border border-stone-300 text-[10px]">
                   <thead className="bg-stone-100 font-bold text-stone-800 border-b border-stone-300">
                     <tr>
                       <th className="p-1.5 border border-stone-300 text-center w-8">#</th>

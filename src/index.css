@@ -96,6 +96,13 @@ body {
     padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
   }
 
+  /* Smaller floating assistant on phones so it covers less of each page. */
+  .workspace-shell .biosecurity-assistant-launcher {
+    width: 48px !important;
+    height: 48px !important;
+    right: max(12px, env(safe-area-inset-right, 0px)) !important;
+  }
+
   .records-view-active .biosecurity-assistant-launcher {
     width: 48px !important;
     height: 48px !important;
@@ -503,6 +510,8 @@ body {
   .header-accent { background: #dce4d7; }
   .workspace-shell > .app-header h1 { font-size: 15px; letter-spacing: -.025em; }
   .workspace-shell main { background-color: #f4f5ef; }
+  /* Leave room under every page so the floating assistant button never covers the last row of controls. */
+  .workspace-shell main#main-content:not([data-page="gis"]) { padding-bottom: 96px; }
   .workspace-shell aside { border-right: 1px solid #dce4d7; }
   .sidebar-theme-root { scrollbar-width: thin; }
   .sidebar-theme-root > div:first-child { padding: 24px 16px; }

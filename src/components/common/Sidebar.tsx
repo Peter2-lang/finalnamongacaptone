@@ -284,7 +284,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="space-y-1.5 pt-1">
             <div className="px-3 py-1 text-[10px] font-black uppercase tracking-wider text-amber-400/80 flex items-center justify-between">
               <span>{t('nav_trader_portal')}</span>
-              <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 text-[9px] font-bold">AGENT</span>
+              <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold">AGENT</span>
             </div>
 
             {/* 1. Ready-to-Sell Swine */}
@@ -602,7 +602,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   >
                     <span>{t('nav_system_admin')}</span>
                     {isSuperAdmin && (
-                      <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[8.5px] font-black tracking-normal">
+                      <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-black tracking-normal">
                         MASTER
                       </span>
                     )}
@@ -751,7 +751,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {isSuperAdmin && (
                     <>
                       <div
-                        className="pt-2 mt-2 border-t px-3.5 py-1 text-[9.5px] font-black uppercase tracking-wider flex items-center opacity-65"
+                        className="pt-2 mt-2 border-t px-3.5 py-1 text-[10px] font-black uppercase tracking-wider flex items-center opacity-65"
                         style={{
                           borderColor: theme.sectionDividerColor || '#1e3a8a',
                           color: theme.menuTextColor || '#94a3b8',
@@ -1149,7 +1149,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {t('sync_simulate_offline_toggle', 'Simulate Offline')}
               </p>
               <p
-                className="text-[9.5px] opacity-75 leading-tight mt-0.5 truncate"
+                className="text-[10px] opacity-75 leading-tight mt-0.5 truncate"
                 style={{ color: theme.menuTextColor || '#cbd5e1' }}
               >
                 {isSimulatedOffline ? 'Offline Testing Active' : 'Normal Connectivity'}

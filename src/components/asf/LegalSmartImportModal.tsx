@@ -445,7 +445,7 @@ export const LegalSmartImportModal: React.FC<LegalSmartImportModalProps> = ({
                     >
                       <span>{item.detection?.officialNumber || item.name}</span>
                       {item.detection?.isDuplicate && (
-                        <span className="rounded bg-amber-400 px-1 py-0.2 text-[9px] text-slate-900 font-bold">
+                        <span className="rounded bg-amber-400 px-1 py-0.2 text-[10px] text-slate-900 font-bold">
                           Dup
                         </span>
                       )}
