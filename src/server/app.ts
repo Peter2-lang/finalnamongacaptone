@@ -1119,7 +1119,8 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
 
   app.post('/api/accounts/:id/reset-password', async (req, res) => {
     const admin = getUserSecurityContext(req);
-    if (!admin.isSuperAdmin) {
+    // Super admins can reset any account; municipal admins can reset focal person and agent accounts.
+    if (!admin.isAdmin) {
       return res.status(403).json({ success: false, error: 'You are not authorized to manage system accounts.' });
     }
     if (!supabaseAdminClient) {
@@ -1137,6 +1138,15 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
 
     try {
       const target = await getUserByUsernameOrEmail(req.params.id);
+      if (!admin.isSuperAdmin) {
+        if (!target) return res.status(404).json({ success: false, error: 'Account not found.' });
+        if (target.role === 'admin' || target.role === 'super_admin') {
+          return res.status(403).json({ success: false, error: 'Only a Super Admin can reset an administrator password.' });
+        }
+        if (target.authUserId && target.authUserId === admin.userId) {
+          return res.status(403).json({ success: false, error: 'Change your own password from My Account.' });
+        }
+      }
       let authUserId = target?.authUserId;
       if (!target && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.params.id)) {
         const { data, error } = await supabaseAdminClient.auth.admin.getUserById(req.params.id);

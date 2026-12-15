@@ -143,3 +143,12 @@ test('login is rate limited per client and account',async()=>{
  }
  assert.equal(last,429);
 });
+
+test('focal persons and agents cannot reset passwords',async()=>{
+ for(const r of ['focal','agent']){
+  role=r;barangay=r==='focal'?'Ambacon':'';
+  const response=await request(`/api/accounts/${userId}/reset-password`,'POST',{initialPassword:'Aa1!aaaaaaaa',confirmPassword:'Aa1!aaaaaaaa'});
+  assert.equal(response.status,403,r);
+ }
+ role='admin';barangay='Ambacon';
+});

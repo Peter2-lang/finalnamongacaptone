@@ -530,7 +530,7 @@ export const ManageAccounts: React.FC<ManageAccountsProps> = ({ users, barangays
                         >
                           <Edit className="w-3.5 h-3.5" />
                         </button>
-                        {currentUser?.role === 'super_admin' && u.authUserId && (
+                        {u.authUserId && (currentUser?.role === 'super_admin' || (currentUser?.role === 'admin' && (u.role === 'focal' || u.role === 'agent'))) && (
                           <button
                             type="button"
                             onClick={() => { setResetTarget(u); setResetPassword(''); setConfirmResetPassword(''); setShowNewPassword(false); setShowConfirmNewPassword(false); setResetError(''); }}
