@@ -1,3 +1,4 @@
+import { alertError } from '../../utils/toast';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
 import { loadApiSettings, saveApiSettings } from '../../services/apiSettings.ts';
 import React, { useState, useEffect } from 'react';
@@ -94,7 +95,7 @@ export const ApiConfiguration: React.FC = () => {
       setTileServerUrl(settings.tileServerUrl);
       setSatelliteTileUrl(settings.satelliteTileUrl);
       setQuotaDefenseEnabled(settings.quotaDefenseEnabled);
-    }).catch(error => window.alert(error instanceof Error ? error.message : 'Unable to load API settings.'));
+    }).catch(error => alertError(error instanceof Error ? error.message : 'Unable to load API settings.'));
   }, []);
 
   const handleSave = async () => {
@@ -102,14 +103,14 @@ export const ApiConfiguration: React.FC = () => {
       await saveApiSettings({ apiBaseUrl, googleMapsKey, tileServerUrl, satelliteTileUrl, quotaDefenseEnabled });
       setIsSaved(true);
       setTimeout(() => setIsSaved(false), 3000);
-    } catch (error) { window.alert(error instanceof Error ? error.message : 'Unable to save API settings.'); }
+    } catch (error) { alertError(error instanceof Error ? error.message : 'Unable to save API settings.'); }
   };
   const handleCopyToken = async () => {
     try {
       await navigator.clipboard.writeText('Supabase Auth');
       setCopiedKey(true);
       setTimeout(() => setCopiedKey(false), 2000);
-    } catch { window.alert('Clipboard access is unavailable.'); }
+    } catch { alertError('Clipboard access is unavailable.'); }
   };
 
   return (

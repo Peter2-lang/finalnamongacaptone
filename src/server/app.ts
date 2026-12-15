@@ -1,3 +1,4 @@
+import { activityLogMiddleware, recordActivity } from './activityLog.ts';
 import { FarmerSwineError, getRegistrationFarmer, registerFarmerSwine } from '../db/farmerSwineRegistration.ts';
 import { loadRegistryRealtimeCapability } from './registryRealtime.ts';
 import { loadPublicRegistrySummary } from './publicRegistry.ts';
@@ -29,7 +30,7 @@ import {
   batchUpsertSwineRecords,
   getNextAuthoritativePigIdTag,
 } from '../db/swine.ts';
-import { archiveCertificateByControlNumber, getAllCertificates, getCertificateByIdOrControlNumber, upsertCertificate } from '../db/certificates.ts';
+import { archiveCertificateByControlNumber, getAllCertificates, getCertificateByIdOrControlNumber, upsertCertificate, insertCertificateWithAssignedNumber } from '../db/certificates.ts';
 import { getCertificateTemplates, saveCertificateTemplate } from '../db/certificateTemplates.ts';
 import { filterCertificateTemplatesForUser, isCertificateTemplateIssuable } from '../utils/certificateTemplateFilters.ts';
 import { formatCertificateTemplateDatabaseError } from '../utils/certificateTemplateDatabaseError.ts';
@@ -230,6 +231,81 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
         code: getDatabaseErrorCode(error),
       });
       return res.status(503).json({ success: false, error: 'Unable to validate Supabase Auth session.' });
+    }
+  });
+
+  // Record-level activity log for audits (see activityLog.ts). Runs after authentication so the actor is known.
+  app.use(activityLogMiddleware(pool, req => getUserSecurityContext(req)));
+
+  app.get('/api/activity-log', async (req, res) => {
+    const user = getUserSecurityContext(req);
+    if (!user.isAdmin) return res.status(403).json({ success: false, error: 'Only administrators can view the activity log.' });
+    const limit = Math.min(Math.max(Number.parseInt(String(req.query.limit || '50'), 10) || 50, 1), 200);
+    const before = typeof req.query.before === 'string' && !Number.isNaN(Date.parse(req.query.before)) ? new Date(req.query.before).toISOString() : null;
+    const from = typeof req.query.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.from) ? req.query.from : null;
+    const to = typeof req.query.to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.to) ? req.query.to : null;
+    const action = typeof req.query.action === 'string' && /^[a-z_]{1,40}$/.test(req.query.action) ? req.query.action : null;
+    const module = typeof req.query.module === 'string' && /^[a-z_:]{1,60}$/.test(req.query.module) ? req.query.module : null;
+    const search = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
+    try {
+      const result = await pool.query(
+        `SELECT a.id, a.created_at, a.action, a.table_name, a.record_id, a.new_data,
+                COALESCE(u.full_name, u.name, a.new_data->>'username') AS actor_name,
+                COALESCE(u.role, a.new_data->>'role') AS actor_role,
+                b.name AS barangay_name
+           FROM public.audit_logs a
+           LEFT JOIN public.users u ON u.id = a.user_id
+           LEFT JOIN public.barangays b ON b.id = a.barangay_id
+          WHERE ($1::timestamptz IS NULL OR a.created_at < $1)
+            AND ($2::date IS NULL OR a.created_at >= ($2::date AT TIME ZONE 'Asia/Manila'))
+            AND ($3::date IS NULL OR a.created_at < (($3::date + 1) AT TIME ZONE 'Asia/Manila'))
+            AND ($4::text IS NULL OR a.action = $4)
+            AND ($5::text IS NULL OR a.table_name = $5)
+            AND ($6 = '' OR COALESCE(u.full_name, u.name, a.new_data->>'username', '') ILIKE '%' || $6 || '%'
+                 OR COALESCE(a.new_data->>'entityId', a.record_id::text, '') ILIKE '%' || $6 || '%')
+          ORDER BY a.created_at DESC
+          LIMIT $7`,
+        [before, from, to, action, module, search.replace(/[%_\\]/g, ch => '\\' + ch), limit + 1],
+      );
+      const rows = result.rows.slice(0, limit).map((row: any) => ({
+        id: row.id,
+        at: new Date(row.created_at).toISOString(),
+        action: row.action,
+        module: row.table_name,
+        recordId: row.new_data?.entityId || row.record_id || null,
+        actor: row.actor_name || 'Unknown user',
+        role: row.actor_role || '',
+        barangay: row.barangay_name || row.new_data?.barangay || '',
+        outcome: row.new_data?.outcome || 'success',
+        details: row.new_data?.format ? `${row.new_data.format}${row.new_data.rowCount !== undefined ? `, ${row.new_data.rowCount} rows` : ''}` : '',
+        ip: row.new_data?.ip || '',
+      }));
+      res.set('Cache-Control', 'no-store');
+      return res.json({ success: true, data: rows, nextBefore: result.rows.length > limit ? rows[rows.length - 1].at : null });
+    } catch (error) {
+      console.error('[AUDIT] activity_log_read_failed', { code: getDatabaseErrorCode(error) });
+      return res.status(503).json({ success: false, error: 'The activity log could not be loaded from the database.' });
+    }
+  });
+
+  // Exports and prints happen in the browser; the client reports them here so they appear in the log.
+  app.post('/api/activity-log/export', async (req, res) => {
+    const user = getUserSecurityContext(req);
+    if (!user.isAuthenticated) return res.status(401).json({ success: false, error: 'Your session has expired. Please sign in again.' });
+    const module = typeof req.body?.module === 'string' && /^[a-z_:-]{1,60}$/.test(req.body.module) ? req.body.module : null;
+    const format = typeof req.body?.format === 'string' && /^(csv|pdf|print|xlsx|doc)$/.test(req.body.format) ? req.body.format : null;
+    const rowCount = Number.isSafeInteger(req.body?.rowCount) && req.body.rowCount >= 0 ? req.body.rowCount : undefined;
+    if (!module || !format) return res.status(400).json({ success: false, error: 'module and format are required.' });
+    try {
+      await recordActivity(pool, {
+        action: format === 'print' ? 'print' : 'export', tableName: module, entityId: null,
+        authUserId: user.userId || null, username: user.username, role: user.role, barangay: user.assignedBarangay,
+        method: 'POST', path: req.path, status: 200, ip: req.ip || '',
+        details: { format, ...(rowCount !== undefined ? { rowCount } : {}) },
+      });
+      return res.json({ success: true });
+    } catch {
+      return res.status(503).json({ success: false, error: 'The export could not be recorded.' });
     }
   });
 
@@ -2508,7 +2584,8 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
       const selectionError = await validateCertificateSwineSelection(cert, user, true);
       if (selectionError) return res.status(user.isFocal && /assigned barangay|your assigned/i.test(selectionError) ? 403 : 400)
         .json({ success: false, error: selectionError });
-      const saved = await upsertCertificate({
+      // The control number is assigned here, sequentially per barangay and year, never by the browser.
+      const saved = await insertCertificateWithAssignedNumber({
         ...cert,
         metadata: {
           ...(cert.metadata || {}),
@@ -2518,7 +2595,7 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
         },
         // Always server-generated: a client-supplied id must never overwrite an existing certificate.
         id: `cert-${randomUUID()}`,
-      }, { insertOnly: true });
+      }, String(cert.barangay || cert.farmerBarangay || cert.issuingBarangay || user.assignedBarangay || ''));
       return res.status(201).json({ success: true, data: saved });
     } catch (err: any) {
       console.error('Error issuing certificate:', err);
@@ -3841,7 +3918,10 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
           }
           const selectionError = await validateCertificateSwineSelection(payload, user, true);
           if (selectionError) throw new Error(selectionError);
-          const savedCert = await upsertCertificate({
+          // Idempotent: a retried operation finds the certificate it already created. New ones get a
+          // server-assigned sequential control number like certificates issued online.
+          const syncCertificateId = uuidForSyncOperation(`${user.userId}:${clientOperationId}`);
+          const savedCert = await getCertificateByIdOrControlNumber(syncCertificateId) || await insertCertificateWithAssignedNumber({
             ...payload,
             metadata: {
               ...(payload.metadata || {}),
@@ -3849,8 +3929,8 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
               createdBy: user.userId,
               createdByRole: user.role,
             },
-            id: uuidForSyncOperation(`${user.userId}:${clientOperationId}`),
-          });
+            id: syncCertificateId,
+          }, String(payload.barangay || payload.farmerBarangay || user.assignedBarangay || ''));
           results.push({ clientOperationId, entityId, serverEntityId: savedCert.id, success: true });
         } else if (entity === 'message') {
           const authorizedPayload = authorizeMessagePayload(payload || {}, user);

@@ -1,6 +1,6 @@
 import { db } from './index.ts';
 import { issuedCertificates } from './schema.ts';
-import { eq, or } from 'drizzle-orm';
+import { eq, or, sql } from 'drizzle-orm';
 
 export function mapCertToDb(c: any) {
   return {
@@ -109,4 +109,37 @@ export async function archiveCertificateByControlNumber(controlNumber: string): 
     .where(or(eq(issuedCertificates.controlNumber, controlNumber), eq(issuedCertificates.id, controlNumber)))
     .returning({ id: issuedCertificates.id });
   return result.length > 0;
+}
+
+/** "HN-AMB-2026-" style prefix: municipality, first three letters of the barangay, year in Philippine time. */
+export function certificateNumberPrefix(barangay: string, issuedAt = new Date()): string {
+  const code = (barangay || 'MUN').normalize('NFD').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase().padEnd(3, 'X');
+  const year = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', year: 'numeric' }).format(issuedAt);
+  return `HN-${code}-${year}-`;
+}
+
+/**
+ * Issues a new certificate with the next sequential control number for its barangay and year.
+ * The number is assigned on the server inside one transaction holding an advisory lock, so two
+ * users issuing at the same moment can never receive the same number. Any provisional number the
+ * browser put into the rendered text is replaced with the assigned one.
+ */
+export async function insertCertificateWithAssignedNumber(cert: any, barangay: string): Promise<any> {
+  const prefix = certificateNumberPrefix(barangay);
+  const provisional = String(cert.controlNumber || cert.certificateNo || '');
+  return db.transaction(async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'certificate-number:' + prefix}))`);
+    const result = await tx.execute(sql`
+      SELECT COALESCE(MAX(NULLIF(substring(control_number FROM ${'^' + prefix + '([0-9]+)$'}), '')::int), 0) AS last
+        FROM public.issued_certificates
+       WHERE control_number LIKE ${prefix + '%'}`);
+    const last = Number((result as any).rows?.[0]?.last ?? 0);
+    const assigned = `${prefix}${String(last + 1).padStart(4, '0')}`;
+    const withNumber = provisional.length >= 6
+      ? JSON.parse(JSON.stringify(cert).split(provisional).join(assigned))
+      : cert;
+    const dbCert = mapCertToDb({ ...withNumber, controlNumber: assigned, certificateNo: assigned });
+    const inserted = await tx.insert(issuedCertificates).values(dbCert).returning();
+    return mapDbToCert(inserted[0]);
+  });
 }

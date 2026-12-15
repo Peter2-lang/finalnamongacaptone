@@ -1,3 +1,4 @@
+import { alertError } from '../../../../utils/toast';
 import { LocalizedFeedback } from '../../../../i18n/LocalizedFeedback';
 import { InterfaceText, translateInterfaceText } from '../../../../i18n/interfaceText';
 import React, { useState, useRef } from 'react';
@@ -199,7 +200,7 @@ export const VideoMediaTab: React.FC<VideoMediaTabProps> = ({
 
     reader.onerror = () => {
       setIsUploading(false);
-      alert('Could not read video file. Please try a different file format.');
+      alertError('Could not read video file. Please try a different file format.');
     };
 
     reader.readAsDataURL(file);
@@ -259,7 +260,7 @@ export const VideoMediaTab: React.FC<VideoMediaTabProps> = ({
     if (ytId) {
       setNewThumb(`https://img.youtube.com/vi/${ytId}/hqdefault.jpg`);
     } else {
-      alert('Please enter a valid YouTube URL first to auto-generate thumbnail.');
+      alertError('Please enter a valid YouTube URL first to auto-generate thumbnail.');
     }
   };
 

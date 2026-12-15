@@ -1,3 +1,4 @@
+import { alertError } from '../../utils/toast';
 import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
 import {useCloudItems} from '../../hooks/useCloudItems';
@@ -116,7 +117,7 @@ export const SwineTakeoffManager: React.FC<SwineTakeoffManagerProps> = ({
   const handleSaveTakeoff = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!scheduleForm.swineId || !scheduleForm.earTagNo) {
-      alert('Please select a registered market-ready swine.');
+      alertError('Please select a registered market-ready swine.');
       return;
     }
     // Never save invented placeholder values (farmer, buyer, weight…) into an official dispatch record.
@@ -125,12 +126,12 @@ export const SwineTakeoffManager: React.FC<SwineTakeoffManagerProps> = ({
       ['buyer name', scheduleForm.buyerName], ['destination', scheduleForm.destination], ['scheduled date', scheduleForm.scheduledDate],
     ].filter(([, value]) => value === undefined || value === null || String(value).trim() === '' || (typeof value === 'number' && !(value > 0)));
     if (missing.length) {
-      alert(`Please complete: ${missing.map(([label]) => label).join(', ')}.`);
+      alertError(`Please complete: ${missing.map(([label]) => label).join(', ')}.`);
       return;
     }
     if (scheduleForm.status === 'cleared' || scheduleForm.status === 'in_transit' || scheduleForm.status === 'completed') {
       if (!scheduleForm.vehicleDisinfected || !scheduleForm.asfZoneCleared || !scheduleForm.earTagVerified) {
-        alert('Before marking a take-off as cleared, in transit or completed, confirm vehicle disinfection, ASF zone clearance and ear-tag verification.');
+        alertError('Before marking a take-off as cleared, in transit or completed, confirm vehicle disinfection, ASF zone clearance and ear-tag verification.');
         return;
       }
     }
@@ -173,7 +174,7 @@ export const SwineTakeoffManager: React.FC<SwineTakeoffManagerProps> = ({
 
   const handleUpdateStatus = async (record: SwineTakeoffRecord, newStatus: SwineTakeoffRecord['status']) => {
     if (['cleared', 'in_transit', 'completed'].includes(newStatus) && (!record.vehicleDisinfected || !record.asfZoneCleared || !record.earTagVerified)) {
-      alert('Open and edit this take-off to confirm vehicle disinfection, ASF zone clearance and ear-tag verification first.');
+      alertError('Open and edit this take-off to confirm vehicle disinfection, ASF zone clearance and ear-tag verification first.');
       return;
     }
     if (await saveTakeoff({...record,status:newStatus})) await onRefresh();
@@ -807,7 +808,7 @@ export const SwineTakeoffManager: React.FC<SwineTakeoffManagerProps> = ({
                   try {
                     printDocument('takeoff-record');
                   } catch (error) {
-                    window.alert(error instanceof Error ? error.message : 'Unable to open the browser print dialog.');
+                    alertError(error instanceof Error ? error.message : 'Unable to open the browser print dialog.');
                   }
                 }}
                 className="no-print px-5 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-sm"

@@ -1,3 +1,4 @@
+import { alertError } from '../../utils/toast';
 import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
 import { InterfaceText } from '../../i18n/interfaceText';
 import React, { useState } from 'react';
@@ -95,7 +96,7 @@ export const ManageBarangays: React.FC<ManageBarangaysProps> = ({ barangays, onR
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      alert('Please provide a Barangay Name');
+      alertError('Please provide a Barangay Name');
       return;
     }
 

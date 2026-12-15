@@ -1,9 +1,11 @@
+import { alertError } from '../../utils/toast';
 import { AddFarmerSwineModal } from './AddFarmerSwineModal';
 import {usePagePreference,text,tagQuery,choice,flag,integer,dateFilter,recordReference,preferenceNavigationVersion} from '../../hooks/usePagePreference';
 import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
 import { registryFieldLabel, registrySectionTitle } from '../../i18n/registryLabels';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
 import {csvCell, escapeHtml} from '../../utils/exportEncoding';
+import { logExportEvent } from '../../services/activityLogApi';
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -599,7 +601,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to open the browser print dialog.';
       setPrintValidationError(message);
-      window.alert(message);
+      alertError(message);
     }
   };
 
@@ -717,7 +719,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
         setReportRightLogo(asset.fileUrl);
       }
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Unable to upload report logo to Supabase Storage.');
+      alertError(error instanceof Error ? error.message : 'Unable to upload report logo to Supabase Storage.');
     }
   };
 
@@ -1482,6 +1484,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
     link.href = url;
     link.download = `DA_Hinunangan_Swine_Records_${new Date().toISOString().split('T')[0]}.csv`;
     link.click();
+    logExportEvent('swine_records', 'csv', rows.length);
     URL.revokeObjectURL(url);
   };
 
@@ -1578,6 +1581,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
     const link = document.createElement('a');
     link.href = url;
     link.download = `DA_Hinunangan_Swine_Records_${escapeHtml(new Date().toISOString().split('T')[0])}.doc`;
+    logExportEvent('swine_records', 'doc', sortedRecords.length);
     link.click();
     URL.revokeObjectURL(url);
   };

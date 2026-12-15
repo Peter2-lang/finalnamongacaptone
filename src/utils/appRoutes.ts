@@ -3,7 +3,7 @@ export const routeTabs: Record<string,string> = {
  '/dashboard':'dashboard','/kamirani':'dashboard','/kamirani/dashboard':'dashboard','/gis':'gis','/records':'records','/add_swine':'add_swine',
  '/reports':'certificate','/certificate':'certificate','/takeoff':'takeoff','/ready_to_sell':'ready_to_sell',
  '/biosecurity':'biosecurity','/marketing_alerts':'marketing_alerts','/asf-ordinance':'asf_ordinance','/asf_ordinance':'asf_ordinance',
- '/messages':'messages','/barangays':'barangays','/account':'account',
+ '/messages':'messages','/barangays':'barangays','/account':'account','/activity-log':'activity_log',
 };
 const adminPages:Record<string,string> = {'landing-page-cms':'landing_manager','sidebar-configuration':'sidebar_color','user-accounts':'accounts','api-configuration':'api_config','database-configuration':'database_config','registry-form-customization':'form_customizer'};
 const superPages:Record<string,string> = {'system-appearance':'system_appearance','role-page-configuration':'role_page_config','feature-configuration':'feature_config','component-configuration':'component_config','chatbot-configuration':'chatbot_config','typography':'typography_config','branding':'branding_config','layout':'layout_config','version-history':'version_history','audit-logs':'audit_logs'};
@@ -25,7 +25,7 @@ export function superAdminRouteRedirect(path:string,role:string|undefined):'/'|n
 export const tabForPath = (path:string) => routeTabs[normalizePath(path)] || 'dashboard';
 
 const staffTabs = new Set(['dashboard','add_swine','records','gis','certificate','takeoff','biosecurity','marketing_alerts','messages','account']);
-const adminTabs = new Set([...staffTabs,'asf_ordinance','barangays','accounts','form_customizer','form_manager']);
+const adminTabs = new Set([...staffTabs,'asf_ordinance','barangays','accounts','form_customizer','form_manager','activity_log']);
 const agentTabs = new Set(['dashboard','ready_to_sell','takeoff','gis','messages','account']);
 /** Mirrors existing page guards; direct URLs must not silently render another module. */
 export function canAccessTab(role:string,tab:string):boolean {

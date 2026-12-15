@@ -1,3 +1,4 @@
+import { showToast } from '../../utils/toast';
 import { InterfaceText } from '../../i18n/interfaceText';
 import { DEMO_ACCOUNTS } from '../../data/demoAccounts';
 import React, { useState, useEffect } from 'react';
@@ -214,8 +215,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  alert(
-                    'To reset your password in the field, contact the Municipal Agriculture Officer (MAO) or use the Municipal Admin portal.'
+                  showToast(
+                    'To reset your password, contact the Municipal Agriculture Office (MAO) or a municipal administrator.',
+                    'info'
                   );
                 }}
                 className="text-emerald-800 hover:text-emerald-900 font-semibold cursor-pointer"

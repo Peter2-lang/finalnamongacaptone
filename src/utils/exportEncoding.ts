@@ -17,6 +17,7 @@ export function buildCsv(headers: string[], rows: unknown[][]): string {
 
 /** Downloads rows as a CSV file named "<baseName>-YYYY-MM-DD.csv". */
 export function downloadCsv(baseName: string, headers: string[], rows: unknown[][]): void {
+  void import('../services/activityLogApi.ts').then(m => m.logExportEvent(baseName, 'csv', rows.length)).catch(() => {});
   const blob = new Blob([buildCsv(headers, rows)], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');

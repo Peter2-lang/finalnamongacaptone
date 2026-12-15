@@ -1,3 +1,4 @@
+import { logExportEvent } from '../../services/activityLogApi';
 import {usePagePreference,text,dateFilter,choice} from '../../hooks/usePagePreference';
 import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
@@ -667,6 +668,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
     });
 
     const csvContent = [headers.join(','), ...rows].join('\n');
+    logExportEvent('certificates', 'csv', rows.length);
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -806,6 +808,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
     ].map(toCsvCell));
 
     const csvContent = [headers.map(toCsvCell).join(','), ...rows].join('\n');
+    logExportEvent('certificates', 'csv', rows.length);
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');

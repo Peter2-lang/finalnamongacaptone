@@ -2614,6 +2614,20 @@
       "source": "src/server/app.ts",
       "line": 3683,
       "status": "NOT VERIFIED"
+    },
+    {
+      "method": "GET",
+      "path": "/api/activity-log",
+      "source": "src/server/app.ts",
+      "line": 0,
+      "status": "VERIFIED"
+    },
+    {
+      "method": "POST",
+      "path": "/api/activity-log/export",
+      "source": "src/server/app.ts",
+      "line": 0,
+      "status": "VERIFIED"
     }
   ],
   "actions": [

@@ -1,3 +1,4 @@
+import { alertError } from '../../../../utils/toast';
 import { LocalizedFeedback } from '../../../../i18n/LocalizedFeedback';
 import { InterfaceText, translateInterfaceText } from '../../../../i18n/interfaceText';
 import React, { useState, useRef } from 'react';
@@ -132,7 +133,7 @@ export const FooterTab: React.FC<FooterTabProps> = ({ config, onChange, onOpenMe
 
     reader.onerror = () => {
       setIsUploadingLogo(false);
-      alert('Failed to read image file. Please try a different image format.');
+      alertError('Failed to read image file. Please try a different image format.');
     };
 
     reader.readAsDataURL(file);

@@ -87,6 +87,7 @@ export async function downloadElementAsPdf(
     onclone: replaceOklchInClone,
   });
 
+  void import('../services/activityLogApi.ts').then(m => m.logExportEvent(filename, 'pdf')).catch(() => {});
   if (canvas.width === 0 || canvas.height === 0) {
     throw new Error('The document preview is empty and cannot be exported.');
   }

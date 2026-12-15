@@ -8,6 +8,8 @@ import React, { useState, useEffect, Suspense, lazy, useRef, useCallback, useMem
 import { Header } from './components/common/Header';
 import { Sidebar } from './components/common/Sidebar';
 import { OfflineBanner } from './components/common/OfflineBanner';
+import { ToastHost } from './components/common/ToastHost';
+import { observeLabelLinking } from './utils/labelLinking';
 import { BackupModal } from './components/common/BackupModal';
 import { AuthModal } from './components/auth/AuthModal';
 import { SuperAdminAuth } from './components/auth/SuperAdminAuth';
@@ -35,6 +37,7 @@ const createPageModules = () => ({
   CertificateManager: lazy(() => boundedModule(() => import('./components/certificate/CertificateManager').then(m => ({ default: m.CertificateManager })))),
   MessagingCenter: lazy(() => boundedModule(() => import('./components/messaging/MessagingCenter').then(m => ({ default: m.MessagingCenter })))),
   ManageBarangays: lazy(() => boundedModule(() => import('./components/admin/ManageBarangays').then(m => ({ default: m.ManageBarangays })))),
+  ActivityLog: lazy(() => boundedModule(() => import('./components/admin/ActivityLog').then(m => ({ default: m.ActivityLog })))),
   ManageAccounts: lazy(() => boundedModule(() => import('./components/admin/ManageAccounts').then(m => ({ default: m.ManageAccounts })))),
   ManageLandingPage: lazy(() => boundedModule(() => import('./components/admin/ManageLandingPage').then(m => ({ default: m.ManageLandingPage })))),
   ManageRegistryForms: lazy(() => boundedModule(() => import('./components/admin/ManageRegistryForms').then(m => ({ default: m.ManageRegistryForms })))),
@@ -108,7 +111,7 @@ const applyAccountRealtimeChange = (
 
 export default function App() {
   const [moduleAttempt,setModuleAttempt]=useState(0);
-  const {LandingPage,Dashboard,GisMap,SwineForm,BatchImportModal,PigsRecords,CertificateManager,MessagingCenter,ManageBarangays,ManageAccounts,ManageLandingPage,ManageRegistryForms,BarangayBiosecurity,PhotoMediaSettings,LogoConfiguration,InterfaceBackgroundConfig,SidebarColorConfig,RegistryFormCustomizer,SwineMarketingAlerts,SwineTakeoffManager,AgentCatalog,AgentAccountView,UserAccountView,ApiConfiguration,DatabaseConfiguration,ASFOrdinanceModule,BiosecurityAssistant,MasterConfigHub}=useMemo(createPageModules,[moduleAttempt]);
+  const {LandingPage,Dashboard,GisMap,SwineForm,BatchImportModal,PigsRecords,CertificateManager,MessagingCenter,ManageBarangays,ActivityLog,ManageAccounts,ManageLandingPage,ManageRegistryForms,BarangayBiosecurity,PhotoMediaSettings,LogoConfiguration,InterfaceBackgroundConfig,SidebarColorConfig,RegistryFormCustomizer,SwineMarketingAlerts,SwineTakeoffManager,AgentCatalog,AgentAccountView,UserAccountView,ApiConfiguration,DatabaseConfiguration,ASFOrdinanceModule,BiosecurityAssistant,MasterConfigHub}=useMemo(createPageModules,[moduleAttempt]);
   const retryModule=()=>setModuleAttempt(attempt=>attempt+1);
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
   const [currentRole, setCurrentRole] = useState<UserRole | 'landing'>('landing');
@@ -212,6 +215,9 @@ export default function App() {
 
   // Google Maps Platform Quota Defense listener
   const [quotaExceeded, setQuotaExceeded] = useState(false);
+  // Accessibility: connect form labels to their fields across every page and pop-up.
+  useEffect(() => observeLabelLinking(document.body), []);
+
   useEffect(() => {
     const handler = () => setQuotaExceeded(true);
     window.addEventListener('gmp-quota-exceeded', handler);
@@ -854,6 +860,7 @@ export default function App() {
 
       {/* Offline Status & Sync Alert */}
       <OfflineBanner onSyncComplete={refreshAllData} />
+      <ToastHost />
 
       {/* Google Maps Platform Quota Exceeded Sticky Notice */}
       {quotaExceeded && (
@@ -1168,6 +1175,17 @@ export default function App() {
                 <AccessDenied403
                   onBackToDashboard={() => handleTabSelect('dashboard')}
                   moduleName="Manage Barangays"
+                />
+              )
+            )}
+
+            {activeTab === 'activity_log' && (
+              isAdmin ? (
+                <ActivityLog />
+              ) : (
+                <AccessDenied403
+                  onBackToDashboard={() => handleTabSelect('dashboard')}
+                  moduleName="Activity Log"
                 />
               )
             )}

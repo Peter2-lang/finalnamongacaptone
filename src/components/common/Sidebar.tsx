@@ -570,6 +570,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </button>
               )}
 
+              {/* Activity Log (Admin & Super Admin): who created, changed, exported or signed in */}
+              {(isAdmin || isSuperAdmin) && (
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('activity_log')}
+                  aria-current={activeTab === 'activity_log' ? 'page' : undefined}
+                  className="w-full text-left px-3.5 py-2.5 rounded-xl font-bold text-xs flex items-center gap-3 transition cursor-pointer hover:bg-white/10"
+                  style={{
+                    backgroundColor: activeTab === 'activity_log' ? theme.activeMenuColor || '#2563eb' : 'transparent',
+                    color: activeTab === 'activity_log' ? theme.activeTextColor || '#ffffff' : theme.menuTextColor || '#cbd5e1',
+                  }}
+                >
+                  <History
+                    className="w-4 h-4 shrink-0"
+                    style={{ color: activeTab === 'activity_log' ? theme.activeTextColor || '#ffffff' : theme.iconColor || '#93c5fd' }}
+                  />
+                  <span className="truncate">Activity Log</span>
+                </button>
+              )}
+
               {/* 10. My Account (For Focal Person & Admin) */}
               <button
                 type="button"

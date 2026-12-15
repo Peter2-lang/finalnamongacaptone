@@ -1,3 +1,4 @@
+import { alertError } from '../../utils/toast';
 import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
 import React, { useState } from 'react';
@@ -46,7 +47,7 @@ export const ManageAccounts: React.FC<ManageAccountsProps> = ({ users, barangays
 
   const startEdit = (u: UserAccount) => {
     if (u.role === 'super_admin' && currentUser?.role !== 'super_admin') {
-      alert('Only a Super Admin can modify a Super Admin account.');
+      alertError('Only a Super Admin can modify a Super Admin account.');
       return;
     }
     setIsEditing(u);
@@ -84,7 +85,7 @@ export const ManageAccounts: React.FC<ManageAccountsProps> = ({ users, barangays
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !username.trim() || !email.trim()) {
-      alert('Please fill out full name, username, and email.');
+      alertError('Please fill out full name, username, and email.');
       return;
     }
     if (isAddingNew) {
@@ -169,7 +170,7 @@ export const ManageAccounts: React.FC<ManageAccountsProps> = ({ users, barangays
   const handleDelete = async (id: string, accName: string) => {
     const targetUser = users.find(u => u.id === id);
     if (targetUser?.role === 'super_admin' && currentUser?.role !== 'super_admin') {
-      alert('Only a Super Admin can delete or modify a Super Admin account.');
+      alertError('Only a Super Admin can delete or modify a Super Admin account.');
       return;
     }
     setDeleteTarget({ id, name: accName });

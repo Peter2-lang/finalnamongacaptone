@@ -44,6 +44,7 @@ export function printDocument(target: string, pageSize?: string): void {
 
   document.body.dataset.printTarget = target;
   window.addEventListener('afterprint', restoreAll, { once: true });
+  void import('../services/activityLogApi.ts').then(m => m.logExportEvent(target, 'print')).catch(() => {});
 
   try {
     window.print();

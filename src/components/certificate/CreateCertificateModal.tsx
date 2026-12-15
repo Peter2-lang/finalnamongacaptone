@@ -390,7 +390,7 @@ export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
       .map(sw => sw.pigIdTag?.trim() || sw.earTagNo?.trim() || '')
       .filter(Boolean)
       .join(', '),
-    certificate_number: initialData?.certificateNo || initialData?.controlNumber || '—',
+    certificate_number: initialData?.certificateNo || initialData?.controlNumber || 'Assigned when saved',
     punong_barangay: activeTemplate.signatories.find(signatory =>
       signatory.position?.toLowerCase().includes('punong') || signatory.section === 'certified_by')?.name || '—',
     swine_age: swineAge,
@@ -470,10 +470,12 @@ export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
     }
     setIsSaving(true);
     try {
+      // New certificates get their official sequential number from the server when saved; this
+      // provisional token is replaced in every saved field (including the rendered text).
       const certNumber =
         initialData?.certificateNo ||
         initialData?.controlNumber ||
-        `HN-BRGY-${selectedBarangay.substring(0, 3).toUpperCase()}-${Date.now().toString().slice(-6)}`;
+        `PENDING-${crypto.randomUUID()}`;
       const certId = initialData?.id || `cert-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
       const firstPB =
         activeTemplate.signatories.find(s => s.position?.toLowerCase().includes('punong') || s.section === 'certified_by')

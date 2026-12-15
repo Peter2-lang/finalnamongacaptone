@@ -1,3 +1,4 @@
+import { alertError } from '../../utils/toast';
 import { loadReviewDraft, saveReviewDraft } from '../../services/legalOcrCheckpoint';
 import { inspectLegalFile, type FileInspection } from '../../services/legalExtraction';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
@@ -155,7 +156,7 @@ export const LegalSmartImportModal: React.FC<LegalSmartImportModalProps> = ({
     } catch (error) {
       if (processingAbort.current !== controller) return;
       await recordJob(controller.signal.aborted ? 'cancelled' : 'failed', 'Processing interrupted').catch(() => {});
-      if (!controller.signal.aborted) window.alert(error instanceof Error ? error.message : 'Processing failed');
+      if (!controller.signal.aborted) alertError(error instanceof Error ? error.message : 'Processing failed');
       setStep('upload');
     }
   };
@@ -206,7 +207,7 @@ export const LegalSmartImportModal: React.FC<LegalSmartImportModalProps> = ({
   // Confirm and persist imported documents to database
   const handleConfirmAndSave = async () => {
     if (!authorized || !confirmed || saving || processedItems.some(i => i.status === 'error' || !i.confirmed || !i.detection?.title.trim() || !i.detection?.officialNumber.trim() || !i.rawText.trim())) return;
-    if (!navigator.onLine || storageService.getSimulatedOffline()) { window.alert('An online connection is required to save the original and legal record.'); return; }
+    if (!navigator.onLine || storageService.getSimulatedOffline()) { alertError('An online connection is required to save the original and legal record.'); return; }
     setSaving(true);
     try {
     const importedDocs: ASFRegulatoryDocument[] = [];
@@ -268,7 +269,7 @@ export const LegalSmartImportModal: React.FC<LegalSmartImportModalProps> = ({
     onImportSuccess(importedDocs);
     onClose();
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : 'Unable to import legal documents.');
+      alertError(error instanceof Error ? error.message : 'Unable to import legal documents.');
     } finally { setSaving(false); }
   };
 
@@ -488,7 +489,7 @@ export const LegalSmartImportModal: React.FC<LegalSmartImportModalProps> = ({
                     }} />
                     <button className="underline mr-3" onClick={() => {
                       const cursor = textCursor.current;
-                      if (cursor.pageIndex !== pageIndex || cursor.offset <= 0 || cursor.offset >= page.text.length) { window.alert('Place the text cursor inside the page transcription at the document boundary first.'); return; }
+                      if (cursor.pageIndex !== pageIndex || cursor.offset <= 0 || cursor.offset >= page.text.length) { alertError('Place the text cursor inside the page transcription at the document boundary first.'); return; }
                       const pages = activeItem.pages!; const before = { ...page, text: page.text.slice(0, cursor.offset) }; const after = { ...page, text: page.text.slice(cursor.offset) };
                       const next = [...processedItems]; next.splice(activeItemIndex, 1,
                         LegalDocumentParserService.itemForPages(activeItem, [...pages.slice(0, pageIndex), before]),

@@ -23,7 +23,9 @@ import {
   Building,
   Truck,
   Layers,
+  Download,
 } from 'lucide-react';
+import { downloadCsv } from '../../utils/exportEncoding';
 import { Barangay, MarketingAlert, MarketingAlertType, SwineRecord, UserAccount } from '../../types';
 import { storageService } from '../../services/storageService';
 
@@ -262,6 +264,17 @@ export const SwineMarketingAlerts: React.FC<SwineMarketingAlertsProps> = ({
             }`}
           >
             Abattoir / Market Day
+          </button>
+          <button
+            type="button"
+            disabled={!filteredAlerts.length}
+            onClick={() => downloadCsv('swine-marketing-alerts',
+              ['Posted', 'Title', 'Type', 'Urgency', 'Audience', 'Barangay', 'Price per kg (PHP)', 'Heads needed', 'Weight min (kg)', 'Weight max (kg)', 'Buyer', 'Buyer contact', 'Valid until', 'Active', 'Description', 'Posted by'],
+              filteredAlerts.map(a => [a.createdAt?.slice(0, 10) || '', a.title, a.type, a.urgency, a.targetAudience, a.targetBarangay, a.pricePerKg ?? '', a.headsNeeded ?? '', a.preferredWeightMin ?? '', a.preferredWeightMax ?? '', a.buyerName || '', a.buyerContact || '', a.validUntil, a.isActive ? 'Yes' : 'No', a.description, a.postedBy]))}
+            className="ml-1 inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-stone-300 px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-50"
+            title="Download the alerts shown as a CSV file"
+          >
+            <Download className="h-3.5 w-3.5" /> Export CSV
           </button>
         </div>
       </div>

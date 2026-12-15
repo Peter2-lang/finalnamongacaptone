@@ -1,3 +1,4 @@
+import { alertError } from '../../utils/toast';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
 import React, { useState, useEffect } from 'react';
 import {
@@ -193,7 +194,7 @@ export const CertificateLogoCustomizer: React.FC<CertificateLogoCustomizerProps>
       setLocalSettings(updated);
       onChange(updated);
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Unable to upload certificate logo to Supabase Storage.');
+      alertError(error instanceof Error ? error.message : 'Unable to upload certificate logo to Supabase Storage.');
     } finally {
       setUploadingField(null);
     }

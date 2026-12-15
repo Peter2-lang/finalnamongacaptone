@@ -1,3 +1,4 @@
+import { alertError } from '../../utils/toast';
 import {usePagePreference,text,choice} from '../../hooks/usePagePreference';
 import { InterfaceText } from '../../i18n/interfaceText';
 import { farmerIdentity } from '../../utils/farmerIdentity.ts';
@@ -335,7 +336,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         <div className="flex items-center gap-2.5 flex-wrap">
           <button
             type="button"
-            onClick={() => { try { printDocument('dashboard-summary', 'A4 landscape'); } catch (error) { alert(error instanceof Error ? error.message : 'Printing is not available.'); } }}
+            onClick={() => { try { printDocument('dashboard-summary', 'A4 landscape'); } catch (error) { alertError(error instanceof Error ? error.message : 'Printing is not available.'); } }}
             className="flex items-center gap-1.5 bg-white px-3 py-2 rounded-xl border border-slate-200/90 shadow-2xs text-xs font-bold text-slate-700 hover:bg-slate-50"
             title="Print this dashboard summary"
           >

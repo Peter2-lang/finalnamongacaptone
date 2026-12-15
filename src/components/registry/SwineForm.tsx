@@ -1,3 +1,4 @@
+import { showToast } from '../../utils/toast';
 import { farmerProfileFields, registrationStatuses, type FarmerSwineDraft } from '../../utils/farmerSwineRegistration';
 import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
 import { useLanguage } from '../../context/LanguageContext';
@@ -221,7 +222,18 @@ export const SwineForm: React.FC<SwineFormProps> = ({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [showDiscardChangesConfirm, setShowDiscardChangesConfirm] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitError, setSubmitErrorState] = useState<string | null>(null);
+  const [submitErrorKind, setSubmitErrorKind] = useState<'validation' | 'save'>('validation');
+  const formTopRef = useRef<HTMLDivElement>(null);
+  // Validation problems are shown in the banner at the top of the form (scrolled into view), not in a blocking alert.
+  const setSubmitError = (message: string | null) => {
+    if (message) setSubmitErrorKind('validation');
+    setSubmitErrorState(message);
+  };
+  const showFormError = (message: string) => {
+    setSubmitError(message);
+    requestAnimationFrame(() => formTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [swineRecordId] = useState(() => initialData?.id || crypto.randomUUID());
@@ -460,7 +472,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
 
   const handleGetLiveGps = () => {
     if (!navigator.geolocation) {
-      alert('Geolocation is not supported by your browser.');
+      showToast('Geolocation is not supported by your browser.', 'error');
       return;
     }
     navigator.geolocation.getCurrentPosition(
@@ -468,11 +480,11 @@ export const SwineForm: React.FC<SwineFormProps> = ({
         const { latitude: lat, longitude: lng } = pos.coords;
         const detected = findBarangayContainingPoint(lat, lng);
         if (!detected || !isPointInsideHinunangan(lat, lng)) {
-          alert('Current GPS is outside configured Hinunangan boundaries. Select the farm location manually.');
+          showToast('Current GPS is outside configured Hinunangan boundaries. Select the farm location manually.', 'error');
           return;
         }
         if (currentUser?.role === 'focal' && detected.toLowerCase() !== (currentUser.assignedBarangay || '').toLowerCase()) {
-          alert('Select a location inside your assigned barangay.');
+          showToast('Select a location inside your assigned barangay.', 'error');
           return;
         }
         if (onCollectDraft && detected.toLowerCase() !== barangay.toLowerCase()) {
@@ -486,7 +498,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
         if (!onCollectDraft) setBarangay(detected);
       },
       err => {
-        alert('Could not acquire current GPS: ' + err.message);
+        showToast('Could not acquire current GPS: ' + err.message, 'error');
       },
       { enableHighAccuracy: true }
     );
@@ -1805,11 +1817,11 @@ export const SwineForm: React.FC<SwineFormProps> = ({
                     setLatitude(lat);
                     setLongitude(lng);
                     if (!closestBg || !isPointInsideHinunangan(lat, lng)) {
-                      alert('Selected location is outside configured Hinunangan barangay boundaries. Please select a valid barangay location.');
+                      showToast('Selected location is outside configured Hinunangan barangay boundaries. Please select a valid barangay location.', 'error');
                       return;
                     }
                     if (currentUser?.role === 'focal' && closestBg.toLowerCase() !== (currentUser.assignedBarangay || '').toLowerCase()) {
-                      alert(`You may only select a location inside your assigned barangay (${currentUser.assignedBarangay || 'not assigned'}).`);
+                      showToast(`You may only select a location inside your assigned barangay (${currentUser.assignedBarangay || 'not assigned'}).`, 'error');
                       return;
                     }
                     hasSelectedLocationRef.current = true;
@@ -2356,7 +2368,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
       return;
     }
     if (!farmerName.trim()) {
-      alert('Please enter the Farmer / Owner Name');
+      showFormError('Please enter the Farmer / Owner Name.');
       stopSubmission();
       return;
     }
@@ -2364,7 +2376,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
     if (!HINUNANGAN_BARANGAYS.some(b => b.name.toLowerCase() === barangay.trim().toLowerCase())) {
       const message = 'Please select a valid barangay before saving the swine record.';
       setSubmitError(message);
-      alert(message);
+      showFormError(message);
       stopSubmission();
       return;
     }
@@ -2401,7 +2413,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
       if (!validContact) {
         setContactError(CONTACT_NUMBER_ERROR_MESSAGE);
         setContactTouched(true);
-        alert(CONTACT_NUMBER_ERROR_MESSAGE);
+        showFormError(CONTACT_NUMBER_ERROR_MESSAGE);
         stopSubmission();
         return;
       }
@@ -2412,7 +2424,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
     const ageResult = birthDate ? calculateSwineAge(birthDate) : null;
     if (ageResult && !ageResult.isValid) {
       setBirthDateError(ageResult.errorMessage || 'Date of birth cannot be in the future.');
-      alert(ageResult.errorMessage || translateInterfaceText("Date of birth cannot be in the future."));
+      showFormError(ageResult.errorMessage || translateInterfaceText("Date of birth cannot be in the future."));
       stopSubmission();
       return;
     }
@@ -2431,7 +2443,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
             `Select a point within the selected authorized barangay or click "Clear selected GPS".`
         );
         if (onCollectDraft) setSubmitError(message);
-        else alert(message);
+        else showFormError(message);
         stopSubmission();
         return;
       }
@@ -2441,7 +2453,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
           ? `The GPS point is inside Barangay ${containingBarangay}, but the selected barangay is ${barangay}. Select a GPS pin inside the selected barangay.`
           : 'The selected GPS point is outside configured barangay boundaries. Please select a valid location inside a Hinunangan barangay.';
         setSubmitError(message);
-        if (!onCollectDraft) alert(message);
+        if (!onCollectDraft) showFormError(message);
         stopSubmission();
         return;
       }
@@ -2470,7 +2482,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unable to assign a Pig ID Tag.';
         setSubmitError(message);
-        alert(message);
+        showFormError(message);
         stopSubmission();
         return;
       }
@@ -2495,7 +2507,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
     );
 
     if (!validation.isValid) {
-      alert(validation.errorMessage || 'Validation error. Please verify the form inputs.');
+      showFormError(validation.errorMessage || 'Validation error. Please verify the form inputs.');
       stopSubmission();
       return;
     }
@@ -2673,8 +2685,8 @@ export const SwineForm: React.FC<SwineFormProps> = ({
       const saved = await storageService.saveSwineRecordCloud(newRecord, Boolean(initialData));
       saveCompletedRef.current = true;
       setHasUnsavedChanges(false);
-      if (saved.isSynced === false) alert('Saved on this device and queued for synchronization. This record has not yet been saved to Supabase.');
-      else alert('Swine record successfully saved to Supabase.');
+      if (saved.isSynced === false) showToast('Saved on this device and queued for synchronization. It will be uploaded when the connection returns.', 'info');
+      else showToast('Swine record saved.', 'success');
       onSuccess(saved);
     } catch (err: any) {
       if (uploadedPhotoPath) {
@@ -2695,8 +2707,9 @@ export const SwineForm: React.FC<SwineFormProps> = ({
       }
       console.error('Error saving swine record to Supabase cloud:', err);
       const msg = err?.message || 'Failed to save swine record to Supabase cloud database. Please verify your connection and try again.';
-      setSubmitError(msg);
-      alert(`⚠️ Supabase Cloud Save Error:\n\n${msg}\n\nYour form data has been preserved. Correct the issue shown above and retry.`);
+      setSubmitErrorState(`${msg} Your form data has been kept; correct the issue and save again.`);
+      setSubmitErrorKind('save');
+      requestAnimationFrame(() => formTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     } finally {
       submissionInProgressRef.current = false;
       setIsSubmitting(false);
@@ -2716,13 +2729,13 @@ export const SwineForm: React.FC<SwineFormProps> = ({
   };
 
   return (
-    <div className="max-w-5xl mx-auto py-6 px-4">
-      {/* Cloud Save Error Banner */}
+    <div ref={formTopRef} className="max-w-5xl mx-auto py-6 px-4 scroll-mt-4">
+      {/* Validation / Cloud Save Error Banner */}
       {submitError && (
-        <div className="mb-6 bg-red-50 border-2 border-red-300 rounded-3xl p-5 text-red-900 flex items-start gap-3 shadow-md animate-fade-in">
+        <div role="alert" className="mb-6 bg-red-50 border-2 border-red-300 rounded-3xl p-5 text-red-900 flex items-start gap-3 shadow-md animate-fade-in">
           <AlertCircle className="w-6 h-6 text-red-600 shrink-0 mt-0.5" />
           <div className="flex-1">
-            <h4 className="font-bold text-sm text-red-900">Database Synchronization Error</h4>
+            <h4 className="font-bold text-sm text-red-900">{submitErrorKind === 'save' ? 'The record could not be saved' : 'Please correct the form'}</h4>
             <p className="text-xs text-red-700 mt-1 leading-relaxed">{<LocalizedFeedback value={submitError} />}</p>
             <div className="mt-3 flex items-center gap-2">
               <button

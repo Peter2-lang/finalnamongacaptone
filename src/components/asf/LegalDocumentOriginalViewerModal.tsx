@@ -1,3 +1,4 @@
+import { alertError } from '../../utils/toast';
 import { originalPageImages } from '../../services/legalExtraction';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
 import React, { useEffect, useState } from 'react';
@@ -93,7 +94,7 @@ export const LegalDocumentOriginalViewerModal: React.FC<LegalDocumentOriginalVie
     try {
       printDocument('legal-source');
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : 'Unable to open the browser print dialog.');
+      alertError(error instanceof Error ? error.message : 'Unable to open the browser print dialog.');
     }
   };
 
@@ -106,7 +107,7 @@ export const LegalDocumentOriginalViewerModal: React.FC<LegalDocumentOriginalVie
       a.rel = 'noopener noreferrer';
       a.click();
     } else {
-      window.alert(attachmentError || 'No original source attachment is available for download.');
+      alertError(attachmentError || 'No original source attachment is available for download.');
     }
   };
 
