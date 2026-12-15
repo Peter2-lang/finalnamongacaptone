@@ -1,3 +1,4 @@
+import {fetchReadBounded} from './readFetch';
 import { requestJson } from './http.ts';
 import { uploadLegalDocumentDirect } from './directUpload.ts';
 import {
@@ -138,6 +139,8 @@ export const storageService = {
 
   // Swine Records
   getSwineRecords(): SwineRecord[] {
+    const owner = this.getCurrentUser();
+    if (!owner || getItem<string | null>(`${STORAGE_KEYS.SWINE}:owner`, null) !== JSON.stringify([owner.authUserId || owner.id, owner.role, owner.assignedBarangay || owner.barangay_id || ''])) return [];
     const stored = getItem<SwineRecord[] | null>(STORAGE_KEYS.SWINE, null);
     if (stored === null || stored.length === 0) {
       return [];
@@ -161,7 +164,7 @@ export const storageService = {
     return normalized;
   },
 
-  async fetchSwineRecords(params?: { barangay?: string; search?: string; status?: string; readyToSell?: boolean; isArchived?: boolean; page?: number; perPage?: number }): Promise<{ records: SwineRecord[]; total: number }> {
+  async fetchSwineRecords(params?: { barangay?: string; search?: string; status?: string; readyToSell?: boolean; isArchived?: boolean; page?: number; perPage?: number }, publish = true): Promise<{ records: SwineRecord[]; total: number }> {
     if (this.isEffectiveOffline()) {
       let records = this.getSwineRecords();
 
@@ -202,6 +205,7 @@ export const storageService = {
       return { records, total: records.length };
     }
 
+    const requestOwner = JSON.stringify(this.getCurrentUser());
     try {
       const searchParams = new URLSearchParams();
 
@@ -243,7 +247,8 @@ export const storageService = {
       const queryString = searchParams.toString();
       const endpoint = `/api/swine-records${queryString ? `?${queryString}` : ''}`;
 
-      const res = await fetch(endpoint, {
+      const res = await fetchReadBounded(endpoint, {
+        signal:AbortSignal.timeout(25000),
         method: 'GET',
         headers,
       });
@@ -263,16 +268,17 @@ export const storageService = {
         );
       }
 
+      if (requestOwner !== JSON.stringify(this.getCurrentUser())) throw new Error('Registry session changed during retrieval.');
       const records: SwineRecord[] = json.data.map((record:SwineRecord)=>({...record,isSynced:true}));
 
       // Cache only records that were successfully retrieved from the cloud.
-      this.saveSwineRecords(records);
+      if (publish) this.saveSwineRecords(records);
 
-      if (typeof window !== 'undefined') {
+      if (publish && typeof window !== 'undefined') {
         window.dispatchEvent(
-          new CustomEvent('swine_records_updated', {
+          Object.assign(new CustomEvent('swine_records_updated', {
             detail: records,
-          })
+          }), { registrySnapshot: true })
         );
       }
 
@@ -300,23 +306,43 @@ export const storageService = {
       return this.fetchSwineRecords(params);
     }
 
+    const requestOwner = JSON.stringify(this.getCurrentUser());
     const [active, archived] = await Promise.all([
-      this.fetchSwineRecords({ ...params, isArchived: false }),
-      this.fetchSwineRecords({ ...params, isArchived: true }),
+      this.fetchSwineRecords({ ...params, isArchived: false }, false),
+      this.fetchSwineRecords({ ...params, isArchived: true }, false),
     ]);
+    if (requestOwner !== JSON.stringify(this.getCurrentUser())) throw new Error('Registry session changed during retrieval.');
     const recordsById = new Map<string, SwineRecord>();
     for (const record of [...active.records, ...archived.records]) {
       recordsById.set(record.id, record);
     }
+    // A cloud refresh must not overwrite pending local edits or resurrect queued deletes.
+    const owner = this.getCurrentUser();
+    const queue = await indexedDbService.getPendingSyncQueue();
+    const local = new Map<string, SwineRecord>(this.getSwineRecords().map((record: SwineRecord) => [record.id, record]));
+    for (const item of queue) {
+      if (item.entity !== 'swine' || item.ownerUserId !== (owner?.authUserId || owner?.id)) continue;
+      if (item.operation === 'delete') recordsById.delete(item.entityId);
+      else {
+        const draft = local.get(item.entityId);
+        if (draft && (owner?.role !== 'focal' || draft.barangay?.toLowerCase() === owner.assignedBarangay?.toLowerCase()) && owner?.role !== 'agent') {
+          recordsById.set(draft.id, {...draft, isSynced: false});
+        }
+      }
+    }
+    if (requestOwner !== JSON.stringify(this.getCurrentUser())) throw new Error('Registry session changed during retrieval.');
     const records = Array.from(recordsById.values());
     this.saveSwineRecords(records);
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('swine_records_updated', { detail: records }));
+      window.dispatchEvent(Object.assign(new CustomEvent('swine_records_updated', { detail: records }), { registrySnapshot: true }));
     }
     return { records, total: active.total + archived.total };
   },
 
   saveSwineRecords(records: SwineRecord[]): void {
+    const owner = this.getCurrentUser();
+    if (!owner) return;
+    setItem(`${STORAGE_KEYS.SWINE}:owner`, JSON.stringify([owner.authUserId || owner.id, owner.role, owner.assignedBarangay || owner.barangay_id || '']));
     setItem(STORAGE_KEYS.SWINE, records);
     if (typeof window !== 'undefined') {
       indexedDbService.putBatch('swineRecords', records).catch(() => {});
@@ -355,7 +381,7 @@ export const storageService = {
       return { record: updated, pendingSync: true };
     }
 
-    const response = await fetch(`/api/swine-records/${encodeURIComponent(id)}/archive`, {
+    const response = await fetchReadBounded(`/api/swine-records/${encodeURIComponent(id)}/archive`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', ...getSessionAuthorizationHeader() },
       body: JSON.stringify({ isArchived }),
@@ -381,7 +407,7 @@ export const storageService = {
     if (this.isEffectiveOffline()) {
       throw new Error('Permanent deletion requires a live connection and cannot be queued offline.');
     }
-    const response = await fetch(`/api/swine-records/${encodeURIComponent(id)}`, {
+    const response = await fetchReadBounded(`/api/swine-records/${encodeURIComponent(id)}`, {
       method: 'DELETE',
       headers: getSessionAuthorizationHeader(),
     });
@@ -448,7 +474,7 @@ export const storageService = {
       const endpoint = isEdit ? `/api/swine/${encodeURIComponent(fullRecord.id)}` : '/api/swine';
       const method = isEdit ? 'PUT' : 'POST';
 
-      const sendRecord = (farmerContact: string) => fetch(endpoint, {
+      const sendRecord = (farmerContact: string) => fetchReadBounded(endpoint, {
         method,
         headers,
         body: JSON.stringify({ ...fullRecord, farmerContact }),
@@ -480,7 +506,8 @@ export const storageService = {
         throw new Error(resData?.error || 'Failed to save record to cloud database.');
       }
 
-      const savedRecord: SwineRecord = resData.data || resData.record || fullRecord;
+      const savedRecord: SwineRecord = resData.data || resData.record;
+      if (!savedRecord || typeof savedRecord.id !== 'string') throw new Error('The database did not confirm the saved swine record. Refresh records before retrying.');
       savedRecord.isSynced = true;
 
       const currentRecords = this.getSwineRecords();
@@ -508,28 +535,11 @@ export const storageService = {
       return savedRecord;
     }
 
-    // Offline fallback
+    // Use the existing durable queue and wait for its IndexedDB transaction.
     fullRecord.isSynced = false;
-    const currentRecords = this.getSwineRecords();
-    if (isEdit) {
-      const idx = currentRecords.findIndex(r => r.id === fullRecord.id);
-      if (idx !== -1) currentRecords[idx] = fullRecord;
-      else currentRecords.unshift(fullRecord);
-    } else {
-      currentRecords.unshift(fullRecord);
-    }
-    this.saveSwineRecords(currentRecords);
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('swine_records_updated', { detail: currentRecords }));
-    }
-
-    this.enqueueOfflineAction({
-      id: 'queue-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6),
-      action: isEdit ? 'update' : 'create',
-      entity: 'swine',
-      data: fullRecord,
-      timestamp: new Date().toISOString(),
-    });
+    const { offlineSyncEngine } = await import('./offlineSyncEngine');
+    if (isEdit) await offlineSyncEngine.queueSwineUpdate(fullRecord);
+    else await offlineSyncEngine.queueSwineCreate(fullRecord);
 
     return fullRecord;
   },
@@ -975,7 +985,7 @@ export const storageService = {
 
     // Sync deletion with Express backend
     try {
-      fetch(`/api/certificates/${encodeURIComponent(certNo)}`, {
+      fetchReadBounded(`/api/certificates/${encodeURIComponent(certNo)}`, {
         method: 'DELETE',
         headers: {
           ...getSessionAuthorizationHeader(),
@@ -1002,7 +1012,7 @@ export const storageService = {
 
     // Sync issuance with Express backend
     try {
-      fetch('/api/certificates', {
+      fetchReadBounded('/api/certificates', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1031,7 +1041,7 @@ export const storageService = {
         ...getSessionAuthorizationHeader(),
       };
 
-      const res = await fetch('/api/certificates', { headers });
+      const res = await fetchReadBounded('/api/certificates', { headers });
       if (res.ok) {
         const json = await res.json();
         if (json?.success && Array.isArray(json.data)) {
@@ -1060,7 +1070,7 @@ export const storageService = {
         ...getSessionAuthorizationHeader(),
       };
 
-      const res = await fetch(`/api/reports/official?${query.toString()}`, { headers });
+      const res = await fetchReadBounded(`/api/reports/official?${query.toString()}`, { headers });
       if (res.ok) {
         const json = await res.json();
         if (json?.success && Array.isArray(json.data)) {
@@ -1194,7 +1204,7 @@ Prepared for regional trade accreditation and ASF Green Zone maintenance.`,
 
     // Sync with backend Express API
     try {
-      fetch('/api/landing/settings', {
+      fetchReadBounded('/api/landing/settings', {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -1208,7 +1218,7 @@ Prepared for regional trade accreditation and ASF Green Zone maintenance.`,
 
   async fetchLandingConfigFromApi(): Promise<LandingPageConfig> {
     try {
-      const res = await fetch('/api/landing/settings');
+      const res = await fetchReadBounded('/api/landing/settings');
       if (res.ok) {
         const json = await res.json();
         if (json?.success && json.data) {
@@ -1532,7 +1542,7 @@ Prepared for regional trade accreditation and ASF Green Zone maintenance.`,
       data: { document: ASFRegulatoryDocument; attachment: LegalSourceAttachment };
     }>(`/api/legal-documents/${encodeURIComponent(documentId)}/attachments`, {
       method: 'POST',
-      body: JSON.stringify({ filePath, fileName: file.name, mimeType: file.type }),
+      body: JSON.stringify({ filePath, fileName: file.name, mimeType: ({ pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', tif: 'image/tiff', tiff: 'image/tiff', webp: 'image/webp', txt: 'text/plain', csv: 'text/csv', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' } as Record<string, string>)[file.name.split('.').pop()?.toLowerCase() || ''] || file.type }),
     });
     const document = result.data.document;
     this.saveAsfRegulations([
@@ -1799,7 +1809,7 @@ Prepared for regional trade accreditation and ASF Green Zone maintenance.`,
       isPublished: true,
       lastUpdated: new Date().toISOString(),
     };
-    const response = await fetch('/api/registry-schema', {
+    const response = await fetchReadBounded('/api/registry-schema', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...getSessionAuthorizationHeader() },
       body: JSON.stringify(published),
@@ -1822,7 +1832,7 @@ Prepared for regional trade accreditation and ASF Green Zone maintenance.`,
   },
 
   async refreshRegistryFormSchemaFromCloud(): Promise<RegistryFormSchema> {
-    const response = await fetch('/api/registry-schema', {
+    const response = await fetchReadBounded('/api/registry-schema', {
       headers: getSessionAuthorizationHeader(),
     });
     const result = await response.json().catch(() => null);
@@ -1888,6 +1898,41 @@ Prepared for regional trade accreditation and ASF Green Zone maintenance.`,
     } catch (e) {
       console.error('Import failed:', e);
       return false;
+    }
+  },
+
+  /**
+   * Removes cached farmer, account and message data from this device at logout.
+   * Shared barangay tablets must not keep another user's registry data in plain storage.
+   * Unsynced queue items are kept (they are owner-checked before upload); the IndexedDB
+   * record caches are cleared only when nothing is waiting to sync.
+   */
+  async clearSensitiveLocalData(): Promise<void> {
+    const personalKeys = [
+      STORAGE_KEYS.SWINE,
+      STORAGE_KEYS.ACCOUNTS,
+      STORAGE_KEYS.MESSAGES,
+      STORAGE_KEYS.CERT_ISSUED,
+      STORAGE_KEYS.TRANSMITTAL_LETTERS,
+      STORAGE_KEYS.BIOSECURITY_AUDITS,
+      STORAGE_KEYS.BIOSECURITY_INCIDENTS,
+      STORAGE_KEYS.MARKETING_ALERTS,
+      STORAGE_KEYS.TAKEOFF_RECORDS,
+      STORAGE_KEYS.LEGAL_IMPORT_HISTORY,
+      STORAGE_KEYS.CURRENT_USER,
+    ];
+    for (const key of personalKeys) {
+      try { localStorage.removeItem(key); } catch { /* storage unavailable */ }
+    }
+    try {
+      const pending = await indexedDbService.getPendingSyncQueue();
+      if (pending.length === 0) {
+        for (const store of ['swineRecords', 'farmers', 'users', 'messages', 'certificates']) {
+          await indexedDbService.clear(store);
+        }
+      }
+    } catch (err) {
+      console.warn('Could not clear offline record cache at logout:', err);
     }
   },
 

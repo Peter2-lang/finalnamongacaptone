@@ -18,6 +18,8 @@
     "db:verify-sql": "node --import tsx scripts/generate-schema-verification.ts",
     "audit:inventory": "node scripts/inventory-system.mjs",
     "test:browser": "playwright test",
+    "test:layout": "node --import tsx tests/browser/layout-audit.ts",
+    "test:clicks": "node --import tsx tests/browser/click-audit.ts",
     "i18n:audit": "node scripts/audit-translations.mjs",
     "i18n:check": "node scripts/audit-translations.mjs --check",
     "i18n:collect": "node scripts/i18n/catalog.mjs",
@@ -27,6 +29,7 @@
   "dependencies": {
     "@google/genai": "^2.4.0",
     "@supabase/supabase-js": "^2.117.2",
+    "@tesseract.js-data/eng": "1.0.0",
     "@turf/turf": "^7.4.0",
     "@vis.gl/react-google-maps": "^1.10.0",
     "dotenv": "^17.2.3",
@@ -34,6 +37,7 @@
     "express": "^4.21.2",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
+    "jszip": "3.10.1",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.546.0",
     "mammoth": "^1.13.0",
@@ -45,6 +49,7 @@
     "recharts": "^3.10.1",
     "shpjs": "^6.2.0",
     "tesseract.js": "^7.0.0",
+    "utif": "3.1.0",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {

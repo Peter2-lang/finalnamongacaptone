@@ -13,12 +13,10 @@ import {
   UserAccount,
 } from '../types';
 import { OFFICIAL_BARANGAYS } from './barangays';
-import { HINUNANGAN_BARANGAY_BOUNDARIES } from './hinunanganBoundariesGeoJSON';
-
-export const INITIAL_BARANGAYS: Barangay[] = OFFICIAL_BARANGAYS.map(b => ({
-  ...b,
-  boundaryPolygon: HINUNANGAN_BARANGAY_BOUNDARIES[b.name],
-}));
+// Boundary polygons are NOT embedded here: they are ~600 KB and this module loads on every page.
+// GIS screens read them from hinunanganBoundariesGeoJSON (lazy-loaded with the map modules), and
+// Manage Barangays falls back to the official boundary when a barangay has no saved polygon.
+export const INITIAL_BARANGAYS: Barangay[] = OFFICIAL_BARANGAYS.map(b => ({ ...b }));
 
 export const INITIAL_ACCOUNTS: UserAccount[] = [];
 

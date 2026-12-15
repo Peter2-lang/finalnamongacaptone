@@ -1,3 +1,4 @@
+import { alertError } from '../../utils/toast';
 import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
 import { InterfaceText } from '../../i18n/interfaceText';
 import React, { useState } from 'react';
@@ -14,12 +15,16 @@ import {
   Sparkles,
   Layers,
   Ruler,
+  Download,
+  Printer,
 } from 'lucide-react';
 import { Barangay } from '../../types';
 import { barangaysApi } from '../../services/api';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { BarangayBoundaryMap } from '../gis/BarangayBoundaryMap';
 import { HINUNANGAN_BARANGAY_BOUNDARIES } from '../../data/hinunanganBoundariesGeoJSON';
+import { downloadCsv } from '../../utils/exportEncoding';
+import { printDocument } from '../../utils/printUtils';
 import {
   calculatePerimeterKm,
   calculatePolygonAreaHectares,
@@ -91,7 +96,7 @@ export const ManageBarangays: React.FC<ManageBarangaysProps> = ({ barangays, onR
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      alert('Please provide a Barangay Name');
+      alertError('Please provide a Barangay Name');
       return;
     }
 
@@ -160,6 +165,24 @@ export const ManageBarangays: React.FC<ManageBarangaysProps> = ({ barangays, onR
   };
 
   const q = searchTerm.toLowerCase();
+  // Area/perimeter use the saved polygon, else the official cadastral boundary for that barangay.
+  const measure = (b: Barangay) => {
+    const polygon = b.boundaryPolygon && b.boundaryPolygon.length >= 3 ? b.boundaryPolygon : HINUNANGAN_BARANGAY_BOUNDARIES[b.name];
+    return {
+      area: b.boundaryAreaHectares || (polygon ? calculatePolygonAreaHectares(polygon) : null),
+      perim: b.boundaryPerimeterKm || (polygon ? calculatePerimeterKm(polygon) : null),
+    };
+  };
+  const exportRows = () => filtered.map(b => {
+    const { area, perim } = measure(b);
+    return [b.name, b.riskLevel.toUpperCase(), area ?? '', perim ?? '', b.latitude.toFixed(5), b.longitude.toFixed(5), b.focalPerson || b.focalPersonName || 'Not assigned', b.contactNo || b.contactNumber || ''];
+  });
+  const exportHeaders = ['Barangay', 'ASF zone', 'Area (ha)', 'Perimeter (km)', 'Latitude', 'Longitude', 'Focal person', 'Contact'];
+  const [listMessage, setListMessage] = useState('');
+  const handlePrintList = () => {
+    try { printDocument('barangay-directory', 'A4 landscape'); } catch (error) { setListMessage(error instanceof Error ? error.message : 'Printing is not available.'); }
+  };
+
   const filtered = barangays.filter(b =>
     (b.name || '').toLowerCase().includes(q) ||
     (Boolean(b.focalPerson) && (b.focalPerson || '').toLowerCase().includes(q))
@@ -360,8 +383,31 @@ export const ManageBarangays: React.FC<ManageBarangaysProps> = ({ barangays, onR
               className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-stone-300 text-xs focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
             />
           </div>
-          <span className="text-xs text-stone-500 font-medium"><InterfaceText source="Total:" /><strong>{filtered.length}</strong> barangays
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-stone-500 font-medium"><InterfaceText source="Total:" /><strong>{filtered.length}</strong> barangays
+            </span>
+            <button type="button" onClick={() => downloadCsv('hinunangan-barangays', exportHeaders, exportRows())} disabled={!filtered.length}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-50">
+              <Download className="w-3.5 h-3.5" /> Export CSV
+            </button>
+            <button type="button" onClick={handlePrintList} disabled={!filtered.length}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-50">
+              <Printer className="w-3.5 h-3.5" /> Print List
+            </button>
+          </div>
+        </div>
+        {listMessage && <p role="alert" className="px-4 py-2 text-xs text-rose-700">{listMessage}</p>}
+        {filtered.length === 0 && (
+          <p className="px-4 py-8 text-center text-sm text-stone-500">No barangay matches “{searchTerm}”.</p>
+        )}
+        {/* Print-only directory (hidden on screen) */}
+        <div data-print-document="barangay-directory" className="hidden print:block printable-report-sheet text-black">
+          <h1 className="text-lg font-bold">Municipality of Hinunangan — Barangay Directory</h1>
+          <p className="mb-3 text-xs">Department of Agriculture, Municipal Agriculture Office • Printed {new Date().toLocaleString()} • {filtered.length} barangays</p>
+          <table className="w-full border-collapse text-[11px]">
+            <thead><tr>{exportHeaders.map(h => <th key={h} className="border border-stone-500 bg-stone-100 px-2 py-1 text-left">{h}</th>)}</tr></thead>
+            <tbody>{exportRows().map(row => <tr key={String(row[0])}>{row.map((cell, i) => <td key={i} className="border border-stone-400 px-2 py-1">{String(cell)}</td>)}</tr>)}</tbody>
+          </table>
         </div>
 
         <div className="overflow-x-auto">
@@ -379,8 +425,7 @@ export const ManageBarangays: React.FC<ManageBarangaysProps> = ({ barangays, onR
             </thead>
             <tbody className="divide-y divide-stone-200">
               {filtered.map(b => {
-                const area = b.boundaryAreaHectares || (b.boundaryPolygon ? calculatePolygonAreaHectares(b.boundaryPolygon) : null);
-                const perim = b.boundaryPerimeterKm || (b.boundaryPolygon ? calculatePerimeterKm(b.boundaryPolygon) : null);
+                const { area, perim } = measure(b);
 
                 return (
                   <tr key={b.id} className="hover:bg-stone-50 transition">

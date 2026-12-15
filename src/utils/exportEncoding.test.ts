@@ -9,3 +9,9 @@ test('CSV preserves quotes, commas and newlines in one cell and neutralizes spre
 test('Word and GIS markup displays record text literally',()=>{
  assert.equal(escapeHtml('<img src=x onerror="bad()"> & Farmer'),'&lt;img src=x onerror=&quot;bad()&quot;&gt; &amp; Farmer');
 });
+
+import {buildCsv} from './exportEncoding';
+test('buildCsv adds a BOM, CRLF rows and formula-safe quoted cells',()=>{
+ const csv=buildCsv(['Name','Count'],[['=cmd',3],['Brgy. "Nava"',0]]);
+ assert.equal(csv,'﻿"Name","Count"\r\n"\'=cmd",3\r\n"Brgy. ""Nava""",0');
+});

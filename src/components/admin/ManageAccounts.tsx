@@ -1,7 +1,9 @@
+import { alertError } from '../../utils/toast';
 import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
 import React, { useState } from 'react';
-import { Users, Plus, Edit, Trash2, Save, X, Key, Shield, UserCheck, Search, Eye, EyeOff } from 'lucide-react';
+import { Users, Plus, Edit, Trash2, Save, X, Key, Shield, UserCheck, Search, Eye, EyeOff, Download } from 'lucide-react';
+import { downloadCsv } from '../../utils/exportEncoding';
 import { Barangay, UserAccount, UserRole } from '../../types';
 import { accountsApi } from '../../services/api';
 import { ConfirmDialog } from '../common/ConfirmDialog';
@@ -45,7 +47,7 @@ export const ManageAccounts: React.FC<ManageAccountsProps> = ({ users, barangays
 
   const startEdit = (u: UserAccount) => {
     if (u.role === 'super_admin' && currentUser?.role !== 'super_admin') {
-      alert('Only a Super Admin can modify a Super Admin account.');
+      alertError('Only a Super Admin can modify a Super Admin account.');
       return;
     }
     setIsEditing(u);
@@ -83,7 +85,7 @@ export const ManageAccounts: React.FC<ManageAccountsProps> = ({ users, barangays
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !username.trim() || !email.trim()) {
-      alert('Please fill out full name, username, and email.');
+      alertError('Please fill out full name, username, and email.');
       return;
     }
     if (isAddingNew) {
@@ -168,7 +170,7 @@ export const ManageAccounts: React.FC<ManageAccountsProps> = ({ users, barangays
   const handleDelete = async (id: string, accName: string) => {
     const targetUser = users.find(u => u.id === id);
     if (targetUser?.role === 'super_admin' && currentUser?.role !== 'super_admin') {
-      alert('Only a Super Admin can delete or modify a Super Admin account.');
+      alertError('Only a Super Admin can delete or modify a Super Admin account.');
       return;
     }
     setDeleteTarget({ id, name: accName });
@@ -437,9 +439,18 @@ export const ManageAccounts: React.FC<ManageAccountsProps> = ({ users, barangays
               className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-stone-300 text-xs focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
             />
           </div>
-          <span className="text-xs text-stone-500 font-medium">
-            Total Accounts: <strong>{visibleUsers.length}</strong>
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-stone-500 font-medium">
+              Total Accounts: <strong>{visibleUsers.length}</strong>
+            </span>
+            {/* Roster export for audits: names, roles and jurisdictions only — never credentials. */}
+            <button type="button" disabled={!filtered.length}
+              onClick={() => downloadCsv('user-accounts', ['Name', 'Username', 'Email', 'Role', 'Assigned barangay', 'Contact', 'Status'],
+                filtered.map(u => [u.name, u.username, u.email || '', u.role, u.assignedBarangay || 'Municipal-wide', u.contactNo || '', u.active === false || u.isActive === false ? 'Inactive' : 'Active']))}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-50">
+              <Download className="w-3.5 h-3.5" /> Export CSV
+            </button>
+          </div>
         </div>
 
         {loadError && (
@@ -519,7 +530,7 @@ export const ManageAccounts: React.FC<ManageAccountsProps> = ({ users, barangays
                         >
                           <Edit className="w-3.5 h-3.5" />
                         </button>
-                        {currentUser?.role === 'super_admin' && u.authUserId && (
+                        {u.authUserId && (currentUser?.role === 'super_admin' || (currentUser?.role === 'admin' && (u.role === 'focal' || u.role === 'agent'))) && (
                           <button
                             type="button"
                             onClick={() => { setResetTarget(u); setResetPassword(''); setConfirmResetPassword(''); setShowNewPassword(false); setShowConfirmNewPassword(false); setResetError(''); }}

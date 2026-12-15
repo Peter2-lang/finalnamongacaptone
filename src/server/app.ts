@@ -1,5 +1,9 @@
+import { activityLogMiddleware, recordActivity } from './activityLog.ts';
+import { FarmerSwineError, getRegistrationFarmer, registerFarmerSwine } from '../db/farmerSwineRegistration.ts';
+import { loadRegistryRealtimeCapability } from './registryRealtime.ts';
+import { loadPublicRegistrySummary } from './publicRegistry.ts';
 import { assistantErrorCode, assistantErrorMessage } from './assistantErrors.ts';
-import { answerAssistant, type Generate } from './assistantEngine.ts';
+import { answerAssistant, AssistantDataError, type Generate } from './assistantEngine.ts';
 import type { ASFRegulatoryDocument } from '../types.ts';
 import { validateImportFieldDefinitions, validateImportRecordShape } from './swineImportValidation.ts';
 import { IMPORT_LIMITS, coerceImportValue, stableImportFingerprint } from '../utils/swineImportData.ts';
@@ -26,7 +30,7 @@ import {
   batchUpsertSwineRecords,
   getNextAuthoritativePigIdTag,
 } from '../db/swine.ts';
-import { archiveCertificateByControlNumber, getAllCertificates, getCertificateByIdOrControlNumber, upsertCertificate } from '../db/certificates.ts';
+import { archiveCertificateByControlNumber, getAllCertificates, getCertificateByIdOrControlNumber, upsertCertificate, insertCertificateWithAssignedNumber } from '../db/certificates.ts';
 import { getCertificateTemplates, saveCertificateTemplate } from '../db/certificateTemplates.ts';
 import { filterCertificateTemplatesForUser, isCertificateTemplateIssuable } from '../utils/certificateTemplateFilters.ts';
 import { formatCertificateTemplateDatabaseError } from '../utils/certificateTemplateDatabaseError.ts';
@@ -133,6 +137,9 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
     console.error('[CONFIG] database_configuration_invalid', { ...getDatabaseDiagnostic(error), connection: getDatabaseConnectionInfo() });
   }
 
+  // Vercel sits in front of the function; trust one proxy hop so req.ip is the client address.
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
   app.use(express.json({ limit: '4mb' }));
   app.use(express.urlencoded({ extended: true, limit: '4mb' }));
 
@@ -141,7 +148,7 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
     const isPublicRoute =
       req.path === '/api/health' ||
       (req.method === 'POST' && ['/api/auth/login', '/api/auth/superadmin-login', '/api/public/assistant/chat'].includes(req.path)) ||
-      (req.method === 'GET' && ['/api/landing-cms/published', '/api/landing-config', '/api/landing/settings', '/api/legal-documents', '/api/barangays'].includes(req.path));
+      (req.method === 'GET' && ['/api/public/registry-summary', '/api/landing-cms/published', '/api/landing-config', '/api/landing/settings', '/api/legal-documents', '/api/barangays'].includes(req.path));
 
     const authorization = req.headers.authorization || '';
     const token = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
@@ -227,7 +234,107 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
     }
   });
 
+  // Record-level activity log for audits (see activityLog.ts). Runs after authentication so the actor is known.
+  app.use(activityLogMiddleware(pool, req => getUserSecurityContext(req)));
+
+  app.get('/api/activity-log', async (req, res) => {
+    const user = getUserSecurityContext(req);
+    if (!user.isAdmin) return res.status(403).json({ success: false, error: 'Only administrators can view the activity log.' });
+    const limit = Math.min(Math.max(Number.parseInt(String(req.query.limit || '50'), 10) || 50, 1), 200);
+    const before = typeof req.query.before === 'string' && !Number.isNaN(Date.parse(req.query.before)) ? new Date(req.query.before).toISOString() : null;
+    const from = typeof req.query.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.from) ? req.query.from : null;
+    const to = typeof req.query.to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.to) ? req.query.to : null;
+    const action = typeof req.query.action === 'string' && /^[a-z_]{1,40}$/.test(req.query.action) ? req.query.action : null;
+    const module = typeof req.query.module === 'string' && /^[a-z_:]{1,60}$/.test(req.query.module) ? req.query.module : null;
+    const search = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
+    try {
+      const result = await pool.query(
+        `SELECT a.id, a.created_at, a.action, a.table_name, a.record_id, a.new_data,
+                COALESCE(u.full_name, u.name, a.new_data->>'username') AS actor_name,
+                COALESCE(u.role, a.new_data->>'role') AS actor_role,
+                b.name AS barangay_name
+           FROM public.audit_logs a
+           LEFT JOIN public.users u ON u.id = a.user_id
+           LEFT JOIN public.barangays b ON b.id = a.barangay_id
+          WHERE ($1::timestamptz IS NULL OR a.created_at < $1)
+            AND ($2::date IS NULL OR a.created_at >= ($2::date AT TIME ZONE 'Asia/Manila'))
+            AND ($3::date IS NULL OR a.created_at < (($3::date + 1) AT TIME ZONE 'Asia/Manila'))
+            AND ($4::text IS NULL OR a.action = $4)
+            AND ($5::text IS NULL OR a.table_name = $5)
+            AND ($6 = '' OR COALESCE(u.full_name, u.name, a.new_data->>'username', '') ILIKE '%' || $6 || '%'
+                 OR COALESCE(a.new_data->>'entityId', a.record_id::text, '') ILIKE '%' || $6 || '%')
+          ORDER BY a.created_at DESC
+          LIMIT $7`,
+        [before, from, to, action, module, search.replace(/[%_\\]/g, ch => '\\' + ch), limit + 1],
+      );
+      const rows = result.rows.slice(0, limit).map((row: any) => ({
+        id: row.id,
+        at: new Date(row.created_at).toISOString(),
+        action: row.action,
+        module: row.table_name,
+        recordId: row.new_data?.entityId || row.record_id || null,
+        actor: row.actor_name || 'Unknown user',
+        role: row.actor_role || '',
+        barangay: row.barangay_name || row.new_data?.barangay || '',
+        outcome: row.new_data?.outcome || 'success',
+        details: row.new_data?.format ? `${row.new_data.format}${row.new_data.rowCount !== undefined ? `, ${row.new_data.rowCount} rows` : ''}` : '',
+        ip: row.new_data?.ip || '',
+      }));
+      res.set('Cache-Control', 'no-store');
+      return res.json({ success: true, data: rows, nextBefore: result.rows.length > limit ? rows[rows.length - 1].at : null });
+    } catch (error) {
+      console.error('[AUDIT] activity_log_read_failed', { code: getDatabaseErrorCode(error) });
+      return res.status(503).json({ success: false, error: 'The activity log could not be loaded from the database.' });
+    }
+  });
+
+  // Exports and prints happen in the browser; the client reports them here so they appear in the log.
+  app.post('/api/activity-log/export', async (req, res) => {
+    const user = getUserSecurityContext(req);
+    if (!user.isAuthenticated) return res.status(401).json({ success: false, error: 'Your session has expired. Please sign in again.' });
+    const module = typeof req.body?.module === 'string' && /^[a-z_:-]{1,60}$/.test(req.body.module) ? req.body.module : null;
+    const format = typeof req.body?.format === 'string' && /^(csv|pdf|print|xlsx|doc)$/.test(req.body.format) ? req.body.format : null;
+    const rowCount = Number.isSafeInteger(req.body?.rowCount) && req.body.rowCount >= 0 ? req.body.rowCount : undefined;
+    if (!module || !format) return res.status(400).json({ success: false, error: 'module and format are required.' });
+    try {
+      await recordActivity(pool, {
+        action: format === 'print' ? 'print' : 'export', tableName: module, entityId: null,
+        authUserId: user.userId || null, username: user.username, role: user.role, barangay: user.assignedBarangay,
+        method: 'POST', path: req.path, status: 200, ip: req.ip || '',
+        details: { format, ...(rowCount !== undefined ? { rowCount } : {}) },
+      });
+      return res.json({ success: true });
+    } catch {
+      return res.status(503).json({ success: false, error: 'The export could not be recorded.' });
+    }
+  });
+
+  // Every open client polls health, and each check opens a DB connection and calls Supabase Auth.
+  // Healthy results are shared for a short window (per serverless instance) and concurrent checks
+  // are de-duplicated; unhealthy results are never cached so recovery is reported immediately.
+  const healthCacheMs = Math.max(0, Number(process.env.HEALTH_CACHE_MS ?? 15000) || 0);
+  let healthCache: { at: number; status: number; body: Record<string, unknown> } | null = null;
+  let healthInFlight: Promise<{ status: number; body: Record<string, unknown> }> | null = null;
   app.get(['/health', '/api/health'], async (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (healthCache && Date.now() - healthCache.at < healthCacheMs) {
+      return res.status(healthCache.status).json({ ...healthCache.body, cached: true });
+    }
+    if (healthInFlight && healthCacheMs > 0) {
+      const shared = await healthInFlight;
+      return res.status(shared.status).json(shared.body);
+    }
+    healthInFlight = computeHealth();
+    try {
+      const result = await healthInFlight;
+      healthCache = result.status === 200 && healthCacheMs > 0 ? { at: Date.now(), ...result } : null;
+      return res.status(result.status).json(result.body);
+    } finally {
+      healthInFlight = null;
+    }
+  });
+
+  async function computeHealth(): Promise<{ status: number; body: Record<string, unknown> }> {
     let dbStatus = 'disconnected';
     let schemaStatus: 'not_checked' | 'ready' | 'not_ready' | 'error' = 'not_checked';
     let configurationError = getSupabaseProjectConfigurationError();
@@ -307,8 +414,7 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
       tlsReason: databaseTlsReason, connection: getDatabaseConnectionInfo(),
       schema: schemaFailure,
     });
-    res.set('Cache-Control', 'no-store');
-    res.status(healthy ? 200 : 503).json({
+    return { status: healthy ? 200 : 503, body: {
       status: healthy ? 'healthy' : 'unhealthy',
       service: 'hinunangan-swine-registry',
       database: dbStatus,
@@ -321,8 +427,8 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
       ...(databaseTlsReason ? { database_tls_reason: databaseTlsReason } : {}),
       ...(schemaFailure ? { schema_error: { table: schemaFailure.table, ...(schemaFailure.column ? { column: schemaFailure.column } : {}) } } : {}),
       timestamp: new Date().toISOString(),
-    });
-  });
+    } };
+  }
 
   app.get('/api/connectivity', async (req, res) => {
     if (!(req as any).authenticatedUser?.userId) {
@@ -652,8 +758,27 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
     });
   };
 
-  app.post('/api/auth/login', handleLogin());
-  app.post('/api/auth/superadmin-login', handleLogin('super_admin'));
+  // Brute-force protection. In-memory, so each serverless instance counts separately:
+  // replace with a shared store (e.g. Upstash/Vercel KV) for a hard global limit.
+  const loginAttempts = new Map<string, { count: number; reset: number }>();
+  const limitLogin: express.RequestHandler = (req, res, next) => {
+    const now = Date.now();
+    for (const [key, entry] of loginAttempts) if (entry.reset <= now) loginAttempts.delete(key);
+    const ip = req.ip || 'unknown';
+    const identifier = String(req.body?.email || req.body?.username || '').trim().toLowerCase();
+    for (const [key, max] of [[`ip:${ip}`, 30], [`acct:${ip}:${identifier}`, 8]] as const) {
+      const entry = loginAttempts.get(key) || { count: 0, reset: now + 15 * 60_000 };
+      if (++entry.count > max) {
+        res.setHeader('Retry-After', Math.ceil((entry.reset - now) / 1000));
+        res.status(429).json({ success: false, error: 'Too many sign-in attempts. Please wait a few minutes and try again.' });
+        return;
+      }
+      loginAttempts.set(key, entry);
+    }
+    next();
+  };
+  app.post('/api/auth/login', limitLogin, handleLogin());
+  app.post('/api/auth/superadmin-login', limitLogin, handleLogin('super_admin'));
 
   app.get('/api/auth/profile', async (req, res) => {
     const authenticated = getUserSecurityContext(req);
@@ -994,7 +1119,8 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
 
   app.post('/api/accounts/:id/reset-password', async (req, res) => {
     const admin = getUserSecurityContext(req);
-    if (!admin.isSuperAdmin) {
+    // Super admins can reset any account; municipal admins can reset focal person and agent accounts.
+    if (!admin.isAdmin) {
       return res.status(403).json({ success: false, error: 'You are not authorized to manage system accounts.' });
     }
     if (!supabaseAdminClient) {
@@ -1012,6 +1138,15 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
 
     try {
       const target = await getUserByUsernameOrEmail(req.params.id);
+      if (!admin.isSuperAdmin) {
+        if (!target) return res.status(404).json({ success: false, error: 'Account not found.' });
+        if (target.role === 'admin' || target.role === 'super_admin') {
+          return res.status(403).json({ success: false, error: 'Only a Super Admin can reset an administrator password.' });
+        }
+        if (target.authUserId && target.authUserId === admin.userId) {
+          return res.status(403).json({ success: false, error: 'Change your own password from My Account.' });
+        }
+      }
       let authUserId = target?.authUserId;
       if (!target && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.params.id)) {
         const { data, error } = await supabaseAdminClient.auth.admin.getUserById(req.params.id);
@@ -1052,10 +1187,37 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
       if (current.role === 'super_admin' && !admin.isSuperAdmin) {
         return res.status(403).json({ success: false, error: 'Only a Super Admin can modify a Super Admin account.' });
       }
-      const payload = { ...req.body, id, authUserId: current.authUserId };
-      if (payload.role === 'super_admin' && !admin.isSuperAdmin) {
-        return res.status(403).json({ success: false, error: 'Administrators cannot assign the Super Admin role.' });
+      const body = (req.body && typeof req.body === 'object') ? req.body : {};
+      const isSelf = Boolean(current.authUserId && current.authUserId === admin.userId);
+      const roleChanged = body.role !== undefined && body.role !== current.role;
+      const permissionsChanged = body.permissions !== undefined &&
+        JSON.stringify([...(body.permissions || [])].sort()) !== JSON.stringify([...(current.permissions || [])].sort());
+      if (!['super_admin', 'admin', 'focal', 'agent'].includes(body.role ?? current.role)) {
+        return res.status(400).json({ success: false, error: 'Invalid role.' });
       }
+      if (body.permissions !== undefined && (!Array.isArray(body.permissions) || body.permissions.some((p: unknown) => typeof p !== 'string'))) {
+        return res.status(400).json({ success: false, error: 'Permissions must be a list of permission names.' });
+      }
+      if (isSelf && (roleChanged || permissionsChanged)) {
+        return res.status(403).json({ success: false, error: 'You cannot change your own role or permissions.' });
+      }
+      if (!admin.isSuperAdmin) {
+        if (current.role === 'admin' && !isSelf) {
+          return res.status(403).json({ success: false, error: 'Only a Super Admin can modify another Administrator account.' });
+        }
+        if (roleChanged && ['admin', 'super_admin'].includes(body.role)) {
+          return res.status(403).json({ success: false, error: 'Only a Super Admin can assign Administrator roles.' });
+        }
+        if (permissionsChanged) {
+          return res.status(403).json({ success: false, error: 'Only a Super Admin can grant or revoke permissions.' });
+        }
+      }
+      // Allow-list editable fields and merge onto the stored profile so partial updates never reset role/permissions.
+      const editable = ['username', 'name', 'fullName', 'email', 'phone', 'contactNo', 'role', 'permissions', 'assignedBarangay', 'barangay_id', 'active', 'avatarUrl'] as const;
+      const changes: Record<string, unknown> = {};
+      for (const key of editable) if (body[key] !== undefined) changes[key] = body[key];
+      const payload: any = { ...current, ...changes, id: current.id, authUserId: current.authUserId };
+      if (payload.active === undefined) payload.active = current.active !== false && current.isActive !== false;
       if (!current.authUserId) {
         payload.authUserId = await inviteAuthUser(String(payload.email || current.email).trim().toLowerCase(), {
           username: payload.username || current.username,
@@ -1085,8 +1247,11 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
     const { id } = req.params;
     try {
       const target = await getUserByUsernameOrEmail(id);
-      if (target?.role === 'super_admin' && !admin.isSuperAdmin) {
-        return res.status(403).json({ success: false, error: 'Only a Super Admin can remove a Super Admin account.' });
+      if ((target?.role === 'super_admin' || target?.role === 'admin') && !admin.isSuperAdmin) {
+        return res.status(403).json({ success: false, error: 'Only a Super Admin can remove an Administrator account.' });
+      }
+      if (target?.authUserId && target.authUserId === admin.userId) {
+        return res.status(403).json({ success: false, error: 'You cannot remove your own account.' });
       }
       let authUserId = target?.authUserId;
       if (!target && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
@@ -1225,6 +1390,13 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
           await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[req.params.key]);
           const stored = await client.query('SELECT setting_value FROM public.system_settings WHERE setting_key = $1 FOR UPDATE',[req.params.key]);
           const existing = stored.rows[0]?.setting_value || [];
+          if (user.isFocal && req.params.key === 'biosecurity_audits') {
+            items = items.map((item:any) => {
+              const previous = existing.find((old:any) => old.id === item.id);
+              // Focal edits require fresh administrative approval; untouched rows keep approval.
+              return JSON.stringify(previous) === JSON.stringify(item) ? item : { ...item, reviewStatus: 'draft' };
+            });
+          }
           if (user.isFocal) {
             const other = existing.filter((item:any)=>!scopeBiosecurityItems([item],user.assignedBarangay).length);
             if (items.some((item:any)=>other.some((row:any)=>row.id===item.id))) {
@@ -1318,19 +1490,19 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
         'application/pdf',
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         'image/jpeg',
-        'image/png',
+        'image/png', 'image/webp', 'image/tiff', 'text/plain', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       ];
       const extension = typeof fileName === 'string' ? fileName.split('.').pop()?.toLowerCase() : '';
       const extensionsByType: Record<string, string[]> = {
         'application/pdf': ['pdf'],
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['docx'],
         'image/jpeg': ['jpg', 'jpeg'],
-        'image/png': ['png'],
+        'image/png': ['png'], 'image/webp': ['webp'], 'image/tiff': ['tif', 'tiff'], 'text/plain': ['txt'], 'text/csv': ['csv'], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['xlsx'],
       };
       if (typeof documentId !== 'string' || !/^[a-zA-Z0-9_-]{1,160}$/.test(documentId) ||
           typeof fileName !== 'string' || !extensionsByType[mimeType]?.includes(extension || '') ||
           !legalTypes.includes(mimeType)) {
-        return res.status(400).json({ success: false, error: 'Choose a PDF, DOCX, JPEG, or PNG file and a valid legal document.' });
+        return res.status(400).json({ success: false, error: 'Choose a supported legal source file and a valid legal document.' });
       }
       try {
         const existing = await pool.query('SELECT id FROM public.legal_documents WHERE id = $1', [documentId]);
@@ -1512,6 +1684,12 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
 
   app.get('/api/swine-records', handleGetSwineRecords);
   app.get('/api/swine', handleGetSwineRecords);
+
+  // Protected by the same middleware as registry reads. Return no rows or policy text.
+  app.get('/api/swine-records/realtime-status', async (_req, res) => {
+    const supported = await loadRegistryRealtimeCapability(sql => pool.query(sql));
+    return res.json({success: true, supported});
+  });
 
   // Single Swine Record Access API
   const handleGetSingleSwine = async (req: express.Request, res: express.Response) => {
@@ -1992,6 +2170,34 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
   // 3. FARMERS API (DATABASE-DERIVED)
   // 3. FARMERS API (DATABASE-DERIVED, STRICTLY AUTHENTICATED & RBAC SCOPED)
   // =========================================================================
+  app.route('/api/farmers/:farmerId/swine-registration')
+    .get(async (req, res) => {
+      res.set('Cache-Control', 'no-store');
+      try {
+        const data = await getRegistrationFarmer(req.params.farmerId, getUserSecurityContext(req));
+        return res.json({ success: true, data });
+      } catch (error) {
+        if (error instanceof FarmerSwineError) return res.status(error.status).json({ success: false, error: error.message });
+        console.error('Unable to load farmer for swine registration:', getDatabaseDiagnostic(error));
+        return res.status(500).json({ success: false, error: 'Unable to load the farmer profile.' });
+      }
+    })
+    .post(async (req, res) => {
+      const user = getUserSecurityContext(req);
+      if (!user.isAdmin && (!user.isFocal || !user.assignedBarangay)) {
+        return res.status(403).json({ success: false, error: 'Your account cannot register swine for this farmer.' });
+      }
+      try {
+        const schema = await getFullRegistrySchemaFromDb();
+        const count = await registerFarmerSwine(req.params.farmerId, req.body?.batchId, req.body?.records, user, schema);
+        return res.status(201).json({ success: true, count });
+      } catch (error) {
+        if (error instanceof FarmerSwineError) return res.status(error.status).json({ success: false, error: error.message });
+        console.error('Unable to register swine batch:', getDatabaseDiagnostic(error));
+        return res.status(500).json({ success: false, error: 'Unable to confirm registration with the database.' });
+      }
+    });
+
   app.get('/api/farmers', async (req, res) => {
     const user = getUserSecurityContext(req);
     if (!user.isAuthenticated) {
@@ -2103,8 +2309,13 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
   });
 
   // Reference data is installed only through separately approved migrations.
-  app.get('/api/barangays', async (_req, res) => {
+  app.get('/api/barangays', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
     try {
+      if (!getUserSecurityContext(req).isAuthenticated) {
+        const summary = await loadPublicRegistrySummary();
+        return res.json({ success: true, count: summary.barangays.length, data: summary.barangays.map((b: any) => ({ ...b, registeredSwineCount: b.swineCount })) });
+      }
       const barangayResult = await pool.query('SELECT * FROM barangays WHERE is_active = TRUE ORDER BY name');
       const { records } = await getAllSwineRecords();
 
@@ -2383,7 +2594,8 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
       const selectionError = await validateCertificateSwineSelection(cert, user, true);
       if (selectionError) return res.status(user.isFocal && /assigned barangay|your assigned/i.test(selectionError) ? 403 : 400)
         .json({ success: false, error: selectionError });
-      const saved = await upsertCertificate({
+      // The control number is assigned here, sequentially per barangay and year, never by the browser.
+      const saved = await insertCertificateWithAssignedNumber({
         ...cert,
         metadata: {
           ...(cert.metadata || {}),
@@ -2391,8 +2603,9 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
           createdBy: user.userId,
           createdByRole: user.role,
         },
-        id: cert.id || `cert-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-      });
+        // Always server-generated: a client-supplied id must never overwrite an existing certificate.
+        id: `cert-${randomUUID()}`,
+      }, String(cert.barangay || cert.farmerBarangay || cert.issuingBarangay || user.assignedBarangay || ''));
       return res.status(201).json({ success: true, data: saved });
     } catch (err: any) {
       console.error('Error issuing certificate:', err);
@@ -2527,6 +2740,9 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
     const startDate = (req.query.startDate as string) || (req.query.dateFrom as string);
     const endDate = (req.query.endDate as string) || (req.query.dateTo as string);
 
+    if (!user.isAdmin && !user.isFocal) {
+      return res.status(403).json({ success: false, error: 'Only administrators and assigned Focal Persons can view official reports.' });
+    }
     if (user.isFocal && !user.assignedBarangay) {
       return res.status(403).json({ success: false, error: 'Your account must be assigned to a barangay to view reports.' });
     }
@@ -2770,6 +2986,14 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
     } catch (err: any) {
       return res.status(500).json({ success: false, error: 'Failed to update system settings.' });
     }
+  });
+
+  // Public aggregate counts only (no personal data). Every landing-page visitor polls this, so let
+  // the CDN serve it for 30 s and revalidate in the background instead of re-running the SQL each time.
+  app.get('/api/public/registry-summary', async (_req, res) => {
+    res.set('Cache-Control', 'public, max-age=15, s-maxage=30, stale-while-revalidate=60');
+    try { return res.json(await loadPublicRegistrySummary()); }
+    catch { res.set('Cache-Control', 'no-store'); return res.status(503).json({ success: false, error: 'Public registry data temporarily unavailable.' }); }
   });
 
   app.get('/api/landing-config', async (_req, res) => {
@@ -3573,7 +3797,8 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
           } else if (operation === 'update') {
             const existing = await getSwineRecordById(entityId);
             if (!existing) {
-              results.push({ clientOperationId, entityId, success: true });
+              // Report the lost edit instead of acknowledging it, so the Sync Center shows it as failed.
+              results.push({ clientOperationId, entityId, success: false, error: 'This record no longer exists on the server (it may have been deleted). Your offline change was not applied.' });
               continue;
             }
             if ((user.isFocal && existing.barangay.toLowerCase() !== user.assignedBarangay.toLowerCase()) ||
@@ -3703,7 +3928,10 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
           }
           const selectionError = await validateCertificateSwineSelection(payload, user, true);
           if (selectionError) throw new Error(selectionError);
-          const savedCert = await upsertCertificate({
+          // Idempotent: a retried operation finds the certificate it already created. New ones get a
+          // server-assigned sequential control number like certificates issued online.
+          const syncCertificateId = uuidForSyncOperation(`${user.userId}:${clientOperationId}`);
+          const savedCert = await getCertificateByIdOrControlNumber(syncCertificateId) || await insertCertificateWithAssignedNumber({
             ...payload,
             metadata: {
               ...(payload.metadata || {}),
@@ -3711,8 +3939,8 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
               createdBy: user.userId,
               createdByRole: user.role,
             },
-            id: uuidForSyncOperation(`${user.userId}:${clientOperationId}`),
-          });
+            id: syncCertificateId,
+          }, String(payload.barangay || payload.farmerBarangay || user.assignedBarangay || ''));
           results.push({ clientOperationId, entityId, serverEntityId: savedCert.id, success: true });
         } else if (entity === 'message') {
           const authorizedPayload = authorizeMessagePayload(payload || {}, user);
@@ -3759,7 +3987,8 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
     if (++entry.count > 20) { res.setHeader('Retry-After', Math.ceil((entry.reset - now) / 1000)); res.status(429).json({ success: false, error: 'Too many requests. Please try again in a minute.' }); return; }
     chatRequests.set(key, entry);
     const message: unknown = req.body?.message;
-    if (typeof message !== 'string' || !message.trim() || message.length > 8000) { res.status(400).json({ success: false, error: 'Enter a message of 1–8000 characters.' }); return; }
+    const maxLength = req.path === '/api/public/assistant/chat' ? 2000 : 8000;
+    if (typeof message !== 'string' || !message.trim() || message.length > maxLength) { res.status(400).json({ success: false, error: `Enter a message of 1–${maxLength} characters.` }); return; }
     next();
   };
   app.post(['/api/public/assistant/chat', '/api/assistant/chat'], limitChat);
@@ -3767,6 +3996,7 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
   const handleAssistant = async (req: express.Request, res: express.Response) => {
     const user = getUserSecurityContext(req);
     const publicMode = req.path === '/api/public/assistant/chat';
+    res.setHeader('Cache-Control','no-store');
     if (!publicMode && !user.isAuthenticated) return res.status(401).json({success:false,error:'Authentication required.'});
     try {
       // Preserve the existing explicit Super Admin configuration preview flow.
@@ -3782,8 +4012,13 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
       const result = await answerAssistant(req.body,publicMode ? {role:'guest'} : user, {generate:options.assistantGenerate});
       return res.json(result);
     } catch (error) {
+      if (error instanceof AssistantDataError) {
+        const language=req.body?.language;
+        const forbidden=error.code==='registry_forbidden';
+        return res.status(forbidden?403:503).json({success:false,code:error.code,error:forbidden?'This registry query is outside your permissions.':language==='ceb'?'Dili makuha ang live nga datos karon. Sulayi pag-usab.':language==='fil'?'Hindi makuha ang kasalukuyang datos. Subukang muli.':'Live registry data is unavailable. Please retry; unavailable data does not mean zero records.'});
+      }
       const code=assistantErrorCode(error);
-      console.warn('[ASSISTANT] request unavailable',{code});
+      console.warn('[ASSISTANT] request unavailable',{code,status:Number((error as any)?.status)||undefined,name:['Error','ApiError','TimeoutError','AbortError'].includes((error as any)?.name)?(error as any).name:'ProviderError',model:process.env.GEMINI_MODEL || 'gemini-flash-lite-latest'});
       return res.status(503).json({success:false,error:assistantErrorMessage(code,req.body?.language,!publicMode&&user.isAdmin),code});
     }
   };

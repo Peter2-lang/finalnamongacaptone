@@ -8,12 +8,50 @@ interface PdfExportOptions {
   scale?: number;
 }
 
-function sanitizeOklchColors(cssText: string, context: CanvasRenderingContext2D | null): string {
-  return cssText.replace(/oklch\([^)]+\)/gi, value => {
-    if (!context) return '#1e293b';
-    context.fillStyle = '#1e293b';
-    context.fillStyle = value;
-    return context.fillStyle;
+// Chrome keeps oklch()/oklab()/color-mix() in canvas fillStyle and computed styles, and html2canvas 1.x
+// cannot parse them ("unsupported color function"). Convert by painting one pixel and reading it back.
+const MODERN_COLOR = /(oklch|oklab|lab|lch|color-mix|color)\((?:[^()]|\([^()]*\))*\)/gi;
+const COLOR_PROPERTIES = [
+  'color', 'background-color', 'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color',
+  'outline-color', 'text-decoration-color', 'column-rule-color', 'row-rule-color', 'caret-color', 'fill', 'stroke',
+  'stop-color', 'flood-color', 'lighting-color', 'accent-color', 'text-emphasis-color',
+  '-webkit-text-fill-color', '-webkit-text-stroke-color', '-webkit-tap-highlight-color',
+  'box-shadow', 'text-shadow', 'background-image', 'border-image-source',
+] as const;
+
+function toRgb(value: string, context: CanvasRenderingContext2D): string {
+  context.clearRect(0, 0, 1, 1);
+  context.fillStyle = '#000';
+  context.fillStyle = value;
+  context.fillRect(0, 0, 1, 1);
+  const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
+  return a === 255 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${(a / 255).toFixed(3)})`;
+}
+
+export function sanitizeOklchColors(cssText: string, context: CanvasRenderingContext2D | null): string {
+  return cssText.replace(MODERN_COLOR, value => (context ? toRgb(value, context) : '#1e293b'));
+}
+
+/** Rewrites every modern color function in the html2canvas clone (stylesheets, inline and computed styles) as rgb(). */
+export function replaceOklchInClone(clonedDocument: Document): void {
+  const canvas = clonedDocument.createElement('canvas');
+  canvas.width = canvas.height = 1;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  clonedDocument.querySelectorAll('style').forEach(style => {
+    style.textContent = sanitizeOklchColors(style.textContent || '', context);
+  });
+  const view = clonedDocument.defaultView;
+  if (!view) return;
+  clonedDocument.querySelectorAll<HTMLElement | SVGElement>('*').forEach(node => {
+    const computed = view.getComputedStyle(node);
+    for (const property of COLOR_PROPERTIES) {
+      const value = computed.getPropertyValue(property);
+      if (value && MODERN_COLOR.test(value)) {
+        MODERN_COLOR.lastIndex = 0;
+        node.style.setProperty(property, sanitizeOklchColors(value, context), 'important');
+      }
+      MODERN_COLOR.lastIndex = 0;
+    }
   });
 }
 
@@ -46,17 +84,10 @@ export async function downloadElementAsPdf(
     useCORS: true,
     logging: false,
     backgroundColor: '#ffffff',
-    onclone: clonedDocument => {
-      const context = clonedDocument.createElement('canvas').getContext('2d');
-      clonedDocument.querySelectorAll('style').forEach(style => {
-        style.textContent = sanitizeOklchColors(style.textContent || '', context);
-      });
-      clonedDocument.querySelectorAll<HTMLElement>('[style]').forEach(node => {
-        node.style.cssText = sanitizeOklchColors(node.style.cssText, context);
-      });
-    },
+    onclone: replaceOklchInClone,
   });
 
+  void import('../services/activityLogApi.ts').then(m => m.logExportEvent(filename, 'pdf')).catch(() => {});
   if (canvas.width === 0 || canvas.height === 0) {
     throw new Error('The document preview is empty and cannot be exported.');
   }

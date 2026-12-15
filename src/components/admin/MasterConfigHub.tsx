@@ -1,3 +1,4 @@
+import { alertError } from '../../utils/toast';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import React, { useState, useEffect } from 'react';
@@ -314,7 +315,7 @@ export const MasterConfigHub: React.FC<MasterConfigHubProps> = ({
       await masterConfigService.publishConfig('Super Admin', publishSummary);
       setIsPublishModalOpen(false);
       if (onRefresh) onRefresh();
-    } catch (error) { window.alert(error instanceof Error ? error.message : 'Unable to publish configuration.'); }
+    } catch (error) { alertError(error instanceof Error ? error.message : 'Unable to publish configuration.'); }
   };
 
   const handleDiscard = () => {
@@ -345,7 +346,7 @@ export const MasterConfigHub: React.FC<MasterConfigHubProps> = ({
       if (onRefresh) onRefresh();
       return true;
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : 'Unable to restore configuration.');
+      alertError(error instanceof Error ? error.message : 'Unable to restore configuration.');
       return false;
     }
   };

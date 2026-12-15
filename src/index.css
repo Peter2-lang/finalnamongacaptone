@@ -96,18 +96,24 @@ body {
     padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
   }
 
+  /* Smaller floating assistant on phones so it covers less of each page. */
+  .workspace-shell .biosecurity-assistant-launcher {
+    width: 48px !important;
+    height: 48px !important;
+    right: max(12px, env(safe-area-inset-right, 0px)) !important;
+  }
+
   .records-view-active .biosecurity-assistant-launcher {
     width: 48px !important;
     height: 48px !important;
     left: auto !important;
     top: auto !important;
     right: max(12px, env(safe-area-inset-right, 0px)) !important;
-    bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+    bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important;
   }
 
   .records-view-active .biosecurity-assistant-panel {
     left: 12px !important;
-    top: 12px !important;
     right: 12px !important;
     bottom: auto !important;
     width: auto !important;
@@ -443,6 +449,15 @@ body {
     page: biosecurity-certificate;
   }
 
+  /* Dashboard summary: all five headline figures on one row, tighter spacing. */
+  body[data-print-target="dashboard-summary"] .dashboard-metrics { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; gap: 8px !important; }
+  body[data-print-target="dashboard-summary"] [data-print-document="dashboard-summary"] { padding: 0 !important; zoom: 0.85; }
+  body[data-print-target="dashboard-summary"] [data-print-document="dashboard-summary"] > * + * { margin-top: 12px !important; }
+  body[data-print-target="dashboard-summary"] .dashboard-page section, body[data-print-target="dashboard-summary"] .dashboard-page .rounded-2xl { break-inside: avoid; }
+
+  body[data-print-target="barangay-directory"] [data-print-document="barangay-directory"],
+  body[data-print-target="activity-log"] [data-print-document="activity-log"] { display: block !important; }
+
   body[data-print-target="takeoff-record"] [data-print-document="takeoff-record"] {
     page: takeoff-record;
   }
@@ -504,6 +519,8 @@ body {
   .header-accent { background: #dce4d7; }
   .workspace-shell > .app-header h1 { font-size: 15px; letter-spacing: -.025em; }
   .workspace-shell main { background-color: #f4f5ef; }
+  /* Leave room under every page so the floating assistant button never covers the last row of controls. */
+  .workspace-shell main#main-content:not([data-page="gis"]) { padding-bottom: 96px; }
   .workspace-shell aside { border-right: 1px solid #dce4d7; }
   .sidebar-theme-root { scrollbar-width: thin; }
   .sidebar-theme-root > div:first-child { padding: 24px 16px; }

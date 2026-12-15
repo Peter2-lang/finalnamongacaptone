@@ -12,6 +12,7 @@ delete process.env.POSTGRES_URL;
 process.env.SUPABASE_URL = process.env.VITE_SUPABASE_URL = 'https://testproject.supabase.co';
 process.env.SUPABASE_PUBLISHABLE_KEY = process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_test';
 process.env.SUPABASE_SECRET_KEY = 'sb_secret_test';
+process.env.HEALTH_CACHE_MS = '0'; // each test swaps dependency stubs between requests
 const { default: app } = await import('./vercelEntry.ts');
 const { pool } = await import('../db/index.ts');
 const { supabaseAdminClient } = await import('../lib/supabaseServer.ts');

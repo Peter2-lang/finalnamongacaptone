@@ -1,3 +1,4 @@
+import { alertError } from '../../utils/toast';
 import { InterfaceText } from '../../i18n/interfaceText';
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
@@ -227,7 +228,7 @@ export const BarangayBoundaryMap: React.FC<BarangayBoundaryMapProps> = ({
         const vertexIcon = L.divIcon({
           className: 'boundary-vertex-icon',
           html: `
-            <div style="background: white; border: 2px solid ${color}; width: 18px; height: 18px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: bold; color: #1c1917; box-shadow: 0 1px 4px rgba(0,0,0,0.35);">
+            <div style="background: white; border: 2px solid ${color}; width: 18px; height: 18px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: bold; color: #1c1917; box-shadow: 0 1px 4px rgba(0,0,0,0.35);">
               ${idx + 1}
             </div>
           `,
@@ -324,7 +325,7 @@ export const BarangayBoundaryMap: React.FC<BarangayBoundaryMapProps> = ({
 
   const handleLocateMe = () => {
     if (!navigator.geolocation) {
-      alert('Geolocation is not supported by your browser.');
+      alertError('Geolocation is not supported by your browser.');
       return;
     }
     navigator.geolocation.getCurrentPosition(
@@ -337,7 +338,7 @@ export const BarangayBoundaryMap: React.FC<BarangayBoundaryMapProps> = ({
         }
       },
       err => {
-        alert('Could not acquire device GPS: ' + err.message);
+        alertError('Could not acquire device GPS: ' + err.message);
       },
       { enableHighAccuracy: true, timeout: 8000 }
     );

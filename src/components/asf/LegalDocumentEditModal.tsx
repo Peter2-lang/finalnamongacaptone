@@ -1,3 +1,4 @@
+import { alertError } from '../../utils/toast';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
@@ -201,12 +202,12 @@ export const LegalDocumentEditModal: React.FC<LegalDocumentEditModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !officialNumber.trim()) {
-      alert('Please fill in both the Document Title and Official Number.');
+      alertError('Please fill in both the Document Title and Official Number.');
       return;
     }
     if (documentStatus === 'verified' &&
         (sourceCompleteness === 'metadata_only' || !documentToEdit?.sourceDocuments?.some(attachment => attachment.storagePath))) {
-      alert('Upload and review an original source attachment before marking this document verified.');
+      alertError('Upload and review an original source attachment before marking this document verified.');
       return;
     }
 
@@ -258,7 +259,7 @@ export const LegalDocumentEditModal: React.FC<LegalDocumentEditModalProps> = ({
       await onSave(updatedDoc, changeSummary || (isEditMode ? 'Updated legal document contents' : 'Created legal document'));
       onClose();
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : 'Unable to save legal document.');
+      alertError(error instanceof Error ? error.message : 'Unable to save legal document.');
     }
   };
 

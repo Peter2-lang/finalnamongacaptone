@@ -1,3 +1,4 @@
+import { showToast } from '../../utils/toast';
 import { InterfaceText } from '../../i18n/interfaceText';
 import { DEMO_ACCOUNTS } from '../../data/demoAccounts';
 import React, { useState, useEffect } from 'react';
@@ -21,6 +22,7 @@ interface AuthModalProps {
   onClose: () => void;
   onLoginSuccess: (user: UserAccount) => void;
   initialRole?: UserRole;
+  sessionExpired?: boolean;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
@@ -28,6 +30,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
   onLoginSuccess,
   initialRole,
+  sessionExpired=false,
 }) => {
   const [usernameOrEmail, setUsernameOrEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -58,6 +61,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !isLoading) onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, isLoading, onClose]);
+
   const logos = useOfficialLogos();
   const authLogo =
     logos['logo-login'] ||
@@ -74,11 +84,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setIsLoading(true);
     try {
       const result = await authApi.login(usernameOrEmail.trim(), password);
-      if (result.role === 'super_admin') {
-        storageService.setSessionToken(null);
-        setErrorMsg('Super Admin accounts must sign in through the dedicated /superadmin route.');
-        return;
-      }
       onLoginSuccess(result.user);
     } catch (error) {
       setErrorMsg(error instanceof Error ? error.message : 'Sign-in failed. Please try again.');
@@ -88,7 +93,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4 bg-stone-950/70 backdrop-blur-sm animate-in fade-in duration-200">
+    <div role="dialog" aria-modal="true" aria-label="Sign in" className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4 bg-stone-950/70 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="relative flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-2xl">
         {/* Header Ribbon */}
         <div className="bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-950 text-white p-6 relative">
@@ -100,7 +105,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <X className="w-5 h-5" />
           </button>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 pr-10">
             <img
               src={authLogo}
               alt="DA Seal"
@@ -108,7 +113,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               referrerPolicy="no-referrer"
             />
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="bg-emerald-800 text-emerald-200 text-[10px] font-bold px-2 py-0.5 rounded-full tracking-wider uppercase border border-emerald-600/50">
                   Official Portal
                 </span>
@@ -128,12 +133,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
         {/* Form Body */}
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
-          <div className="absolute bottom-3 right-3 flex items-center gap-2 rounded-full border bg-white/90 px-2 py-1 text-[10px] font-semibold shadow-sm backdrop-blur-sm">
-            <span className={`h-2.5 w-2.5 rounded-full ${dbConnectionStatus === 'connected' ? 'bg-emerald-500' : 'bg-red-500'} shadow-sm`} />
-            <span className={dbConnectionStatus === 'connected' ? 'text-emerald-700' : 'text-red-700'}>
-              {dbConnectionStatus === 'connected' ? 'Connected to Database' : 'Database Disconnected'}
-            </span>
-          </div>
           {/* Error Banner */}
           {errorMsg && (
             <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs flex items-start gap-2 animate-in fade-in">
@@ -159,6 +158,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           )}
 
           {/* Form */}
+          {sessionExpired && <p role="status" className="px-6 text-sm text-stone-600">Please sign in to return to your requested page. Your session may have expired.</p>}
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label className="block text-xs font-bold text-stone-700 mb-1">
@@ -215,8 +215,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  alert(
-                    'To reset your password in the field, contact the Municipal Agriculture Officer (MAO) or use the Municipal Admin portal.'
+                  showToast(
+                    'To reset your password, contact the Municipal Agriculture Office (MAO) or a municipal administrator.',
+                    'info'
                   );
                 }}
                 className="text-emerald-800 hover:text-emerald-900 font-semibold cursor-pointer"
@@ -242,11 +243,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </form>
 
           {/* Bottom Security Note */}
-          <div className="pt-2 border-t border-stone-100 flex items-center justify-between text-[11px] text-stone-400">
+          <div className="pt-2 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-400">
             <span className="flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> 256-Bit Local Session Encryption
             </span>
-            <span>Hinunangan LGU</span>
+            {/* Connection status sits in the footer row so it never overlaps form content. */}
+            <span role="status" className="flex items-center gap-2 rounded-full border bg-white px-2 py-1 text-[10px] font-semibold">
+              <span className={`h-2.5 w-2.5 rounded-full ${dbConnectionStatus === 'connected' ? 'bg-emerald-500' : 'bg-red-500'}`} />
+              <span className={dbConnectionStatus === 'connected' ? 'text-emerald-700' : 'text-red-700'}>
+                {dbConnectionStatus === 'connected' ? 'Connected to Database' : 'Database Disconnected'}
+              </span>
+            </span>
           </div>
         </div>
       </div>

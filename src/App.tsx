@@ -1,11 +1,15 @@
+import { swineApi } from './services/swineApi';
+import { createCoalescedRefresh } from './services/coalescedRefresh';
 import { InterfaceText } from './i18n/interfaceText';
 import { clearConversations } from './services/assistantConversation';
-import { tabForPath, normalizePath, routeTabs, canAccessTab } from './utils/appRoutes';
+import { safeReturnPath, tabForPath, normalizePath, routeTabs, canAccessTab, isSuperAdminPath, isLegacySuperAdminPath, superAdminRouteRedirect } from './utils/appRoutes';
 import { useLanguage } from './context/LanguageContext';
-import React, { useState, useEffect, Suspense, lazy, useRef, useCallback } from 'react';
+import React, { useState, useEffect, Suspense, lazy, useRef, useCallback, useMemo } from 'react';
 import { Header } from './components/common/Header';
 import { Sidebar } from './components/common/Sidebar';
 import { OfflineBanner } from './components/common/OfflineBanner';
+import { ToastHost } from './components/common/ToastHost';
+import { observeLabelLinking } from './utils/labelLinking';
 import { BackupModal } from './components/common/BackupModal';
 import { AuthModal } from './components/auth/AuthModal';
 import { SuperAdminAuth } from './components/auth/SuperAdminAuth';
@@ -19,60 +23,41 @@ import { Barangay, FarmerSelection, LandingPageConfig, SwineRecord, UserAccount,
 import { INITIAL_LANDING_CONFIG } from './data/initialData';
 import { useRoleTheme } from './hooks/useRoleTheme';
 import { supabase } from './lib/supabase';
-import { isDynamicImportFailure } from './utils/chunkLoadRecovery';
+import { boundedModule } from './utils/moduleLoading';
+import { ModuleBoundary, ModuleLoader } from './components/common/ModuleBoundary';
 
-// Route-level code-splitting for large modules & GIS/Export libraries
-const LandingPage = lazy(() => import('./components/landing/LandingPage').then(m => ({ default: m.LandingPage })));
-const Dashboard = lazy(() => import('./components/dashboard/Dashboard').then(m => ({ default: m.Dashboard })));
-const GisMap = lazy(() => import('./components/gis/GisMap').then(m => ({ default: m.GisMap })));
-const SwineForm = lazy(() => import('./components/registry/SwineForm').then(m => ({ default: m.SwineForm })));
-const BatchImportModal = lazy(() => import('./components/registry/BatchImportModal').then(m => ({ default: m.BatchImportModal })));
-const PigsRecords = lazy(() => import('./components/records/PigsRecords').then(m => ({ default: m.PigsRecords })));
-const CertificateManager = lazy(() => import('./components/certificate/CertificateManager').then(m => ({ default: m.CertificateManager })));
-const MessagingCenter = lazy(() => import('./components/messaging/MessagingCenter').then(m => ({ default: m.MessagingCenter })));
-const ManageBarangays = lazy(() => import('./components/admin/ManageBarangays').then(m => ({ default: m.ManageBarangays })));
-const ManageAccounts = lazy(() => import('./components/admin/ManageAccounts').then(m => ({ default: m.ManageAccounts })));
-const ManageLandingPage = lazy(() => import('./components/admin/ManageLandingPage').then(m => ({ default: m.ManageLandingPage })));
-const ManageRegistryForms = lazy(() => import('./components/admin/ManageRegistryForms').then(m => ({ default: m.ManageRegistryForms })));
-const BarangayBiosecurity = lazy(() => import('./components/admin/BarangayBiosecurity').then(m => ({ default: m.BarangayBiosecurity })));
-const PhotoMediaSettings = lazy(() => import('./components/admin/media/PhotoMediaSettings').then(m => ({ default: m.PhotoMediaSettings })));
-const LogoConfiguration = lazy(() => import('./components/admin/media/LogoConfiguration').then(m => ({ default: m.LogoConfiguration })));
-const InterfaceBackgroundConfig = lazy(() => import('./components/admin/media/InterfaceBackgroundConfig').then(m => ({ default: m.InterfaceBackgroundConfig })));
-const SidebarColorConfig = lazy(() => import('./components/admin/SidebarColorConfig').then(m => ({ default: m.SidebarColorConfig })));
-const RegistryFormCustomizer = lazy(() => import('./components/admin/RegistryFormCustomizer').then(m => ({ default: m.RegistryFormCustomizer })));
-const SwineMarketingAlerts = lazy(() => import('./components/marketing/SwineMarketingAlerts').then(m => ({ default: m.SwineMarketingAlerts })));
-const SwineTakeoffManager = lazy(() => import('./components/takeoff/SwineTakeoffManager').then(m => ({ default: m.SwineTakeoffManager })));
-const AgentCatalog = lazy(() => import('./components/agent/AgentCatalog').then(m => ({ default: m.AgentCatalog })));
-const AgentAccountView = lazy(() => import('./components/agent/AgentAccountView').then(m => ({ default: m.AgentAccountView })));
-const UserAccountView = lazy(() => import('./components/account/UserAccountView').then(m => ({ default: m.UserAccountView })));
-const ApiConfiguration = lazy(() => import('./components/admin/ApiConfiguration').then(m => ({ default: m.ApiConfiguration })));
-const DatabaseConfiguration = lazy(() => import('./components/admin/DatabaseConfiguration').then(m => ({ default: m.DatabaseConfiguration })));
-const ASFOrdinanceModule = lazy(() => import('./components/asf/ASFOrdinanceModule').then(m => ({ default: m.ASFOrdinanceModule })));
-const BiosecurityAssistant = lazy(() => import('./components/assistant/BiosecurityAssistant').then(m => ({ default: m.BiosecurityAssistant })));
-const MasterConfigHub = lazy(() => import('./components/admin/MasterConfigHub').then(m => ({ default: m.MasterConfigHub })));
-
-const ViewLoader: React.FC = () => (
-  <div className="flex flex-col items-center justify-center min-h-[350px] w-full p-8 text-emerald-800">
-    <div className="w-8 h-8 border-3 border-emerald-600 border-t-transparent rounded-full animate-spin mb-3" />
-    <span className="text-xs font-semibold tracking-wide text-stone-500">Loading module...</span>
-  </div>
-);
-
-const ModuleLoadError: React.FC<{ error: unknown }> = ({ error }) => (
-  <div role="alert" className="mx-auto my-12 max-w-xl rounded-2xl border border-amber-300 bg-amber-50 p-6 text-center text-amber-950 shadow-sm">
-    <h2 className="text-lg font-bold"><InterfaceText source="This page could not be loaded" /></h2>
-    <p className="mt-2 text-sm">
-      {isDynamicImportFailure(error)
-        ? 'The app may have updated while this session was open. Reload the page to get the current version.'
-        : 'A required page module failed to load. Check your connection and try again.'}
-    </p>
-    <button
-      type="button"
-      onClick={() => window.location.reload()}
-      className="mt-4 inline-flex min-h-10 items-center rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
-    ><InterfaceText source="Reload application" /></button>
-  </div>
-);
+// A new lazy registry on retry avoids React.lazy's cached rejected promise.
+const createPageModules = () => ({
+  LandingPage: lazy(() => boundedModule(() => import('./components/landing/LandingPage').then(m => ({ default: m.LandingPage })))),
+  Dashboard: lazy(() => boundedModule(() => import('./components/dashboard/Dashboard').then(m => ({ default: m.Dashboard })))),
+  GisMap: lazy(() => boundedModule(() => import('./components/gis/GisMap').then(m => ({ default: m.GisMap })))),
+  SwineForm: lazy(() => boundedModule(() => import('./components/registry/SwineForm').then(m => ({ default: m.SwineForm })))),
+  BatchImportModal: lazy(() => boundedModule(() => import('./components/registry/BatchImportModal').then(m => ({ default: m.BatchImportModal })))),
+  PigsRecords: lazy(() => boundedModule(() => import('./components/records/PigsRecords').then(m => ({ default: m.PigsRecords })))),
+  CertificateManager: lazy(() => boundedModule(() => import('./components/certificate/CertificateManager').then(m => ({ default: m.CertificateManager })))),
+  MessagingCenter: lazy(() => boundedModule(() => import('./components/messaging/MessagingCenter').then(m => ({ default: m.MessagingCenter })))),
+  ManageBarangays: lazy(() => boundedModule(() => import('./components/admin/ManageBarangays').then(m => ({ default: m.ManageBarangays })))),
+  ActivityLog: lazy(() => boundedModule(() => import('./components/admin/ActivityLog').then(m => ({ default: m.ActivityLog })))),
+  ManageAccounts: lazy(() => boundedModule(() => import('./components/admin/ManageAccounts').then(m => ({ default: m.ManageAccounts })))),
+  ManageLandingPage: lazy(() => boundedModule(() => import('./components/admin/ManageLandingPage').then(m => ({ default: m.ManageLandingPage })))),
+  ManageRegistryForms: lazy(() => boundedModule(() => import('./components/admin/ManageRegistryForms').then(m => ({ default: m.ManageRegistryForms })))),
+  BarangayBiosecurity: lazy(() => boundedModule(() => import('./components/admin/BarangayBiosecurity').then(m => ({ default: m.BarangayBiosecurity })))),
+  PhotoMediaSettings: lazy(() => boundedModule(() => import('./components/admin/media/PhotoMediaSettings').then(m => ({ default: m.PhotoMediaSettings })))),
+  LogoConfiguration: lazy(() => boundedModule(() => import('./components/admin/media/LogoConfiguration').then(m => ({ default: m.LogoConfiguration })))),
+  InterfaceBackgroundConfig: lazy(() => boundedModule(() => import('./components/admin/media/InterfaceBackgroundConfig').then(m => ({ default: m.InterfaceBackgroundConfig })))),
+  SidebarColorConfig: lazy(() => boundedModule(() => import('./components/admin/SidebarColorConfig').then(m => ({ default: m.SidebarColorConfig })))),
+  RegistryFormCustomizer: lazy(() => boundedModule(() => import('./components/admin/RegistryFormCustomizer').then(m => ({ default: m.RegistryFormCustomizer })))),
+  SwineMarketingAlerts: lazy(() => boundedModule(() => import('./components/marketing/SwineMarketingAlerts').then(m => ({ default: m.SwineMarketingAlerts })))),
+  SwineTakeoffManager: lazy(() => boundedModule(() => import('./components/takeoff/SwineTakeoffManager').then(m => ({ default: m.SwineTakeoffManager })))),
+  AgentCatalog: lazy(() => boundedModule(() => import('./components/agent/AgentCatalog').then(m => ({ default: m.AgentCatalog })))),
+  AgentAccountView: lazy(() => boundedModule(() => import('./components/agent/AgentAccountView').then(m => ({ default: m.AgentAccountView })))),
+  UserAccountView: lazy(() => boundedModule(() => import('./components/account/UserAccountView').then(m => ({ default: m.UserAccountView })))),
+  ApiConfiguration: lazy(() => boundedModule(() => import('./components/admin/ApiConfiguration').then(m => ({ default: m.ApiConfiguration })))),
+  DatabaseConfiguration: lazy(() => boundedModule(() => import('./components/admin/DatabaseConfiguration').then(m => ({ default: m.DatabaseConfiguration })))),
+  ASFOrdinanceModule: lazy(() => boundedModule(() => import('./components/asf/ASFOrdinanceModule').then(m => ({ default: m.ASFOrdinanceModule })))),
+  BiosecurityAssistant: lazy(() => boundedModule(() => import('./components/assistant/BiosecurityAssistant').then(m => ({ default: m.BiosecurityAssistant })))),
+  MasterConfigHub: lazy(() => boundedModule(() => import('./components/admin/MasterConfigHub').then(m => ({ default: m.MasterConfigHub })))),
+});
 
 const normalizeAccountRecord = (row: Partial<UserAccount> & Record<string, any>): UserAccount | null => {
   if (!row) return null;
@@ -125,25 +110,9 @@ const applyAccountRealtimeChange = (
 };
 
 export default function App() {
-  const [moduleLoadError, setModuleLoadError] = useState<unknown>(null);
-  useEffect(() => {
-    const handleWindowError = (event: ErrorEvent) => {
-      if (!isDynamicImportFailure(event.error || event.message)) return;
-      console.error('Application dynamic import failed.', event.error || event.message);
-      setModuleLoadError(event.error || new Error(event.message));
-    };
-    const handleRejection = (event: PromiseRejectionEvent) => {
-      if (!isDynamicImportFailure(event.reason)) return;
-      console.error('Application lazy-loaded module rejected.', event.reason);
-      setModuleLoadError(event.reason);
-    };
-    window.addEventListener('error', handleWindowError);
-    window.addEventListener('unhandledrejection', handleRejection);
-    return () => {
-      window.removeEventListener('error', handleWindowError);
-      window.removeEventListener('unhandledrejection', handleRejection);
-    };
-  }, []);
+  const [moduleAttempt,setModuleAttempt]=useState(0);
+  const {LandingPage,Dashboard,GisMap,SwineForm,BatchImportModal,PigsRecords,CertificateManager,MessagingCenter,ManageBarangays,ActivityLog,ManageAccounts,ManageLandingPage,ManageRegistryForms,BarangayBiosecurity,PhotoMediaSettings,LogoConfiguration,InterfaceBackgroundConfig,SidebarColorConfig,RegistryFormCustomizer,SwineMarketingAlerts,SwineTakeoffManager,AgentCatalog,AgentAccountView,UserAccountView,ApiConfiguration,DatabaseConfiguration,ASFOrdinanceModule,BiosecurityAssistant,MasterConfigHub}=useMemo(createPageModules,[moduleAttempt]);
+  const retryModule=()=>setModuleAttempt(attempt=>attempt+1);
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
   const [currentRole, setCurrentRole] = useState<UserRole | 'landing'>('landing');
   const [sessionRestoreComplete, setSessionRestoreComplete] = useState(false);
@@ -152,12 +121,11 @@ export default function App() {
   const sessionEpochRef = useRef(0);
   const isSuperAdmin = currentUser?.role === 'super_admin' || currentRole === 'super_admin';
   const isAdmin = currentUser?.role === 'admin' || currentRole === 'admin' || isSuperAdmin;
-  const { fontStyle, colors, roleConfig } = useRoleTheme(currentRole);
 
   const [activeTab, setActiveTab] = useState<string>(() => tabForPath(window.location.pathname));
   const { language, t } = useLanguage();
 
-  // Path-based routing state for strict URL enforcement (/superadmin, /dashboard, etc.)
+  // Path-based routing state for strict URL enforcement (/kamirani, /dashboard, etc.)
   const [currentPath, setCurrentPath] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       return normalizePath(window.location.pathname);
@@ -165,18 +133,25 @@ export default function App() {
     return '/';
   });
 
-  const returnPathRef = useRef(routeTabs[normalizePath(window.location.pathname)] ? normalizePath(window.location.pathname) : null);
+  // Public presentation never signs out an already authenticated staff member.
+  const isPublicView = currentPath==='/' || isLegacySuperAdminPath(currentPath) ||
+    (isSuperAdminPath(currentPath) && currentUser?.role!=='super_admin');
+  const displayRole: UserRole | 'landing' = isPublicView ? 'landing' : currentRole;
+  const { fontStyle, colors, roleConfig } = useRoleTheme(displayRole);
+
+  const returnPathRef = useRef(routeTabs[normalizePath(window.location.pathname)] ? safeReturnPath(window.location) : null);
 
   const navigateTo = (path: string) => {
     if (typeof window !== 'undefined') {
       if (window.location.pathname !== path) {
         window.history.pushState({}, '', path);
       }
-      setCurrentPath(path);
+      setCurrentPath(normalizePath(path.split(/[?#]/)[0]));
     }
   };
 
   const [swineList, setSwineList] = useState<SwineRecord[]>(() => storageService.getSwineRecords());
+  const [gisSyncStatus, setGisSyncStatus] = useState('SYNCING');
   const [barangays, setBarangays] = useState<Barangay[]>([]);
   const [landingConfig, setLandingConfig] = useState<LandingPageConfig>(() => ({ ...INITIAL_LANDING_CONFIG }));
   const [landingConfigReady, setLandingConfigReady] = useState(false);
@@ -240,6 +215,9 @@ export default function App() {
 
   // Google Maps Platform Quota Defense listener
   const [quotaExceeded, setQuotaExceeded] = useState(false);
+  // Accessibility: connect form labels to their fields across every page and pop-up.
+  useEffect(() => observeLabelLinking(document.body), []);
+
   useEffect(() => {
     const handler = () => setQuotaExceeded(true);
     window.addEventListener('gmp-quota-exceeded', handler);
@@ -271,6 +249,7 @@ export default function App() {
   useEffect(() => {
     let active = true;
     const sessionEpoch = sessionEpochRef.current;
+    setSessionRestoreComplete(false);
     setSessionRestoreError(false);
     let verificationTimer:ReturnType<typeof setTimeout>;
     const verification = Promise.race([
@@ -295,9 +274,20 @@ export default function App() {
   }, [sessionAttempt]);
 
   useEffect(() => {
-    if (!sessionRestoreComplete || currentUser || currentPath === '/' || currentPath === '/login' || currentPath.startsWith('/superadmin')) return;
+    if (!sessionRestoreComplete) return;
+    const destination=superAdminRouteRedirect(currentPath,currentUser?.role);
+    if (!destination) return;
+    window.history.replaceState({},'',destination);
+    returnPathRef.current=null;
+    setIsAuthModalOpen(false);
+    setCurrentPath(destination);
+    setActiveTab(tabForPath(destination));
+  }, [sessionRestoreComplete,currentUser,currentPath]);
+
+  useEffect(() => {
+    if (!sessionRestoreComplete || currentUser || currentPath === '/' || currentPath === '/login' || isSuperAdminPath(currentPath)) return;
     if (routeTabs[normalizePath(currentPath)]) {
-      returnPathRef.current = normalizePath(currentPath);
+      returnPathRef.current = safeReturnPath(window.location);
       navigateTo('/login');
       setIsAuthModalOpen(true);
     }
@@ -320,7 +310,7 @@ export default function App() {
   useEffect(() => {
     if (!sessionRestoreComplete || !currentUser || currentPath !== '/login') return;
     setIsAuthModalOpen(false);
-    const destination = returnPathRef.current || (currentUser.role === 'super_admin' ? '/superadmin/dashboard' : currentUser.role === 'agent' ? '/ready_to_sell' : '/dashboard');
+    const destination = returnPathRef.current || (currentUser.role === 'super_admin' ? '/kamirani' : currentUser.role === 'agent' ? '/ready_to_sell' : '/dashboard');
     returnPathRef.current = null;
     navigateTo(destination);
     setActiveTab(tabForPath(destination));
@@ -393,12 +383,6 @@ export default function App() {
       setBarangays([]);
     }
 
-    try {
-      const { records } = await storageService.fetchAllVisibleSwineRecords();
-      setSwineList(records);
-    } catch {
-      setSwineList(storageService.isEffectiveOffline() ? storageService.getSwineRecords() : []);
-    }
 
     const msgs = storageService.getMessages();
     const currUser = storageService.getCurrentUser();
@@ -484,24 +468,99 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!supabase || !currentUser) return;
-    let active = true;
-    const swineChannel = supabase
-      .channel('swine-records-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'swine_records' }, () => {
-        if (active) void refreshAllData();
-      })
-      .subscribe(status => {
-        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          console.error(`Unable to subscribe to swine record changes (${status}).`);
-        }
-      });
+    setReadyTakeoffCount(swineList.filter(record => !record.isArchived &&
+      (record.readyToSell || record.status === 'ready_to_sell') &&
+      !['sold', 'deceased'].includes(String(record.status).toLowerCase()) &&
+      (currentUser?.role !== 'focal' || record.barangay?.toLowerCase() === currentUser.assignedBarangay?.toLowerCase())).length);
+  }, [swineList, currentUser?.role, currentUser?.assignedBarangay]);
 
+  useEffect(() => {
+    if (!currentUser) return;
+    setSwineList(storageService.getSwineRecords());
+    let active = true;
+    let realtime = false;
+    let debounce: ReturnType<typeof setTimeout> | undefined;
+    const refreshQueue = createCoalescedRefresh(async () => {
+      if (!active) return;
+      if (storageService.isEffectiveOffline()) {
+        setSwineList(storageService.getSwineRecords());
+        setGisSyncStatus('OFFLINE/CACHED');
+        return;
+      }
+      setGisSyncStatus('SYNCING');
+      try {
+        const { records } = await storageService.fetchAllVisibleSwineRecords();
+        if (active) setGisSyncStatus(records.some(record => record.isSynced === false) ? 'SYNCING / PENDING CHANGES' : realtime ? 'LIVE' : 'ONLINE / POLLING');
+      } catch {
+        if (active) setGisSyncStatus('CACHED / RETRYING');
+      }
+    });
+    const refresh = () => refreshQueue.request();
+    const schedule = () => {
+      clearTimeout(debounce);
+      debounce = setTimeout(() => void refresh(), 250);
+    };
+    const visibility = () => { if (document.visibilityState === 'visible') schedule(); };
+    const localChange = (event: Event) => {
+      if (!(event as Event & {registrySnapshot?: boolean}).registrySnapshot) schedule();
+    };
+    const offline = () => setGisSyncStatus('OFFLINE/CACHED');
+    const syncStatus = (event: Event) => {
+      const status = (event as CustomEvent).detail;
+      if (status?.state === 'SYNCING') setGisSyncStatus('SYNCING');
+      if (status?.state === 'SYNCED') schedule();
+      if (status?.state === 'OFFLINE') offline();
+    };
+    let swineChannel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
+    let checkingCapability = false;
+    const ensureRealtime = async () => {
+      if (!supabase || !active || checkingCapability || storageService.isEffectiveOffline()) return;
+      checkingCapability = true;
+      try {
+        const supported = await swineApi.getRealtimeCapability();
+        if (!active) return;
+        if (!supported) {
+          realtime = false;
+          if (swineChannel) { void supabase.removeChannel(swineChannel); swineChannel = null; }
+          return;
+        }
+        if (swineChannel) return;
+        // Only invalidate: the backend reauthorizes every snapshot.
+        swineChannel = supabase.channel(`swine-records-realtime-${currentUser.id}`)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'swine_records' }, schedule)
+          .subscribe(status => {
+            if (!active) return;
+            realtime = status === 'SUBSCRIBED';
+            if (realtime || ['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'].includes(status)) schedule();
+          });
+      } finally { checkingCapability = false; }
+    };
+    void ensureRealtime();
+    // Poll even with Realtime: deletes, policy changes and missed events need reconciliation.
+    const poll = setInterval(() => {
+      if (document.visibilityState === 'visible') { void ensureRealtime(); void refresh(); }
+    }, 30000);
+    window.addEventListener('swine_records_updated', localChange);
+    window.addEventListener('online', schedule);
+    window.addEventListener('offline', offline);
+    window.addEventListener('da_connectivity_change', schedule);
+    window.addEventListener('da_sync_status_updated', syncStatus);
+    document.addEventListener('visibilitychange', visibility);
+    void refresh();
     return () => {
       active = false;
-      void supabase.removeChannel(swineChannel);
+      refreshQueue.cancel();
+      clearTimeout(debounce);
+      clearInterval(poll);
+      window.removeEventListener('swine_records_updated', localChange);
+      window.removeEventListener('online', schedule);
+      window.removeEventListener('offline', offline);
+      window.removeEventListener('da_connectivity_change', schedule);
+      window.removeEventListener('da_sync_status_updated', syncStatus);
+      document.removeEventListener('visibilitychange', visibility);
+      if (swineChannel) void supabase?.removeChannel(swineChannel);
     };
-  }, [currentUser?.id]);
+  }, [currentUser?.id, currentUser?.role, currentUser?.assignedBarangay]);
 
   const accountsPageOpen = activeTab === 'accounts' && (currentUser?.role === 'admin' || currentUser?.role === 'super_admin');
   useEffect(() => {
@@ -594,7 +653,7 @@ export default function App() {
       const path = rawPath.toLowerCase().replace(/\/$/, '') || '/';
       setCurrentPath(path);
 
-      if (path === '/superadmin') {
+      if (path === '/kamirani') {
         setActiveTab('dashboard');
         return;
       }
@@ -629,7 +688,7 @@ export default function App() {
     }
     setCurrentRole(currentUser.role);
     if (currentUser.role === 'super_admin') {
-      navigateTo('/superadmin/dashboard');
+      navigateTo('/kamirani');
       setActiveTab('dashboard');
     } else {
       navigateTo(currentUser.role === 'agent' ? '/ready_to_sell' : '/dashboard');
@@ -643,14 +702,12 @@ export default function App() {
     setCurrentRole('landing');
     setCurrentUser(null);
     storageService.setCurrentUser(null as any);
-    if (currentPath.startsWith('/superadmin')) {
-      navigateTo('/superadmin');
-    } else {
-      navigateTo('/');
-    }
+    void storageService.clearSensitiveLocalData();
+    navigateTo('/');
   };
 
   const handleOpenLogin = (role: UserRole = 'admin') => {
+    if (currentUser && storageService.getSessionToken()) { handleSelectRole(currentUser.role); return; }
     setAuthModalRole(role);
     setIsAuthModalOpen(true);
     if (currentPath === '/' || currentPath === '') {
@@ -671,7 +728,7 @@ export default function App() {
       return;
     }
     if (user.role === 'super_admin') {
-      navigateTo('/superadmin/dashboard');
+      navigateTo('/kamirani');
       setActiveTab('dashboard');
     } else {
       navigateTo(user.role === 'agent' ? '/ready_to_sell' : '/dashboard');
@@ -686,23 +743,23 @@ export default function App() {
     setActiveTab(tab);
 
     if (isSuperAdmin) {
-      if (tab === 'landing_manager') navigateTo('/superadmin/landing-page-cms');
-      else if (tab === 'sidebar_color') navigateTo('/superadmin/sidebar-configuration');
-      else if (tab === 'api_config') navigateTo('/superadmin/api-configuration');
-      else if (tab === 'database_config') navigateTo('/superadmin/database-configuration');
-      else if (tab === 'accounts') navigateTo('/superadmin/user-accounts');
+      if (tab === 'landing_manager') navigateTo('/kamirani/landing-page-cms');
+      else if (tab === 'sidebar_color') navigateTo('/kamirani/sidebar-configuration');
+      else if (tab === 'api_config') navigateTo('/kamirani/api-configuration');
+      else if (tab === 'database_config') navigateTo('/kamirani/database-configuration');
+      else if (tab === 'accounts') navigateTo('/kamirani/user-accounts');
       else if (tab === 'form_customizer') navigateTo('/admin/registry-form-customization');
-      else if (tab === 'system_appearance') navigateTo('/superadmin/system-appearance');
-      else if (tab === 'role_page_config') navigateTo('/superadmin/role-page-configuration');
-      else if (tab === 'feature_config') navigateTo('/superadmin/feature-configuration');
-      else if (tab === 'component_config') navigateTo('/superadmin/component-configuration');
-      else if (tab === 'chatbot_config') navigateTo('/superadmin/chatbot-configuration');
-      else if (tab === 'typography_config') navigateTo('/superadmin/typography');
-      else if (tab === 'branding_config') navigateTo('/superadmin/branding');
-      else if (tab === 'layout_config') navigateTo('/superadmin/layout');
-      else if (tab === 'version_history') navigateTo('/superadmin/version-history');
-      else if (tab === 'audit_logs') navigateTo('/superadmin/audit-logs');
-      else if (tab === 'dashboard') navigateTo('/superadmin/dashboard');
+      else if (tab === 'system_appearance') navigateTo('/kamirani/system-appearance');
+      else if (tab === 'role_page_config') navigateTo('/kamirani/role-page-configuration');
+      else if (tab === 'feature_config') navigateTo('/kamirani/feature-configuration');
+      else if (tab === 'component_config') navigateTo('/kamirani/component-configuration');
+      else if (tab === 'chatbot_config') navigateTo('/kamirani/chatbot-configuration');
+      else if (tab === 'typography_config') navigateTo('/kamirani/typography');
+      else if (tab === 'branding_config') navigateTo('/kamirani/branding');
+      else if (tab === 'layout_config') navigateTo('/kamirani/layout');
+      else if (tab === 'version_history') navigateTo('/kamirani/version-history');
+      else if (tab === 'audit_logs') navigateTo('/kamirani/audit-logs');
+      else if (tab === 'dashboard') navigateTo('/kamirani');
       else navigateTo(`/${tab}`);
     } else if (isAdmin) {
       if (tab === 'form_customizer') navigateTo('/admin/registry-form-customization');
@@ -726,9 +783,6 @@ export default function App() {
     handleTabSelect('certificate');
   };
 
-  // Dedicated /superadmin portal handling
-  const isSuperAdminRoute = currentPath === '/superadmin' || currentPath.startsWith('/superadmin');
-
   if (!sessionRestoreComplete) {
     return (
       <div className="min-h-screen bg-stone-950 flex items-center justify-center text-stone-200 text-sm" role="status">
@@ -737,7 +791,20 @@ export default function App() {
     );
   }
 
-  if (currentRole === 'landing' && !landingConfigReady) {
+  // Only the entry route offers sign-in; the session gate above prevents dashboard flashes.
+  if (currentPath === '/kamirani' && !currentUser) {
+    return <SuperAdminAuth onSuccess={handleLoginSuccess} onReturnToNormalPortal={() => {
+      returnPathRef.current = null;
+      navigateTo('/');
+    }} />;
+  }
+
+  // Do not paint the public page between an expired protected session and /login.
+  if (!currentUser && currentPath!=='/' && currentPath!=='/login' && !isSuperAdminPath(currentPath) && routeTabs[currentPath]) {
+    return <div role="status" className="min-h-screen flex items-center justify-center text-sm text-stone-600">Opening sign-in for your requested page...</div>;
+  }
+
+  if (displayRole === 'landing' && !landingConfigReady) {
     return (
       <div className="min-h-screen bg-stone-100 text-stone-900">
         <div className="mx-auto max-w-7xl px-4 py-8 md:px-8">
@@ -762,57 +829,15 @@ export default function App() {
     );
   }
 
-  if (isSuperAdminRoute && !isSuperAdmin) {
-    if (currentUser) {
-      // Non-superadmin account attempting to access /superadmin
-      return (
-        <div className="min-h-screen bg-stone-950 flex items-center justify-center p-4">
-          <AccessDenied403
-            moduleName="Super Administrator Portal (Restricted to Regional Super Administrators)"
-            onBackToDashboard={() => {
-              navigateTo('/dashboard');
-              setActiveTab('dashboard');
-            }}
-          />
-        </div>
-      );
-    }
-
-    // Unauthenticated visitor on /superadmin -> render dedicated SuperAdminAuth
-    return (
-      <SuperAdminAuth
-        onSuccess={async (user) => {
-          const verifiedUser = await authApi.restoreSession();
-          if (
-            !verifiedUser ||
-            verifiedUser.role !== 'super_admin' ||
-            verifiedUser.authUserId !== user.authUserId
-          ) {
-            throw new Error('The authenticated Supabase session could not be verified for the Super Admin account.');
-          }
-
-          storageService.setCurrentUser(verifiedUser, true);
-          setCurrentUser(verifiedUser);
-          setCurrentRole('super_admin');
-          navigateTo('/superadmin/dashboard');
-          setActiveTab('dashboard');
-        }}
-        onReturnToNormalPortal={() => {
-          navigateTo('/');
-          setCurrentRole('landing');
-        }}
-      />
-    );
-  }
 
   return (
     <div
       style={fontStyle}
       lang={language}
-      className={`${currentRole === 'landing' ? 'min-h-dvh' : 'h-dvh max-h-dvh overflow-hidden'} app-shell ${currentRole === 'landing' ? 'public-shell' : 'workspace-shell'} bg-slate-100 text-stone-900 flex flex-col font-sans antialiased selection:bg-emerald-200 relative`}
+      className={`${displayRole === 'landing' ? 'min-h-dvh' : 'h-dvh max-h-dvh overflow-hidden'} app-shell ${displayRole === 'landing' ? 'public-shell' : 'workspace-shell'} bg-slate-100 text-stone-900 flex flex-col font-sans antialiased selection:bg-emerald-200 relative`}
     >
       {/* Connected Interface Background Layer - Exclusively for Public Landing View */}
-      {interfaceBg?.imageUrl && interfaceBg.enabled !== false && currentRole === 'landing' && (
+      {interfaceBg?.imageUrl && interfaceBg.enabled !== false && displayRole === 'landing' && (
         <div
           className={`fixed inset-0 pointer-events-none z-0 ${interfaceBg.fixed !== false ? 'attachment-fixed' : ''}`}
           style={{
@@ -835,6 +860,7 @@ export default function App() {
 
       {/* Offline Status & Sync Alert */}
       <OfflineBanner onSyncComplete={refreshAllData} />
+      <ToastHost />
 
       {/* Google Maps Platform Quota Exceeded Sticky Notice */}
       {quotaExceeded && (
@@ -856,10 +882,10 @@ export default function App() {
 
       {/* Main Responsive Header */}
       <Header
-        currentUser={currentUser}
-        currentRole={currentRole}
+        currentUser={isPublicView ? null : currentUser}
+        currentRole={displayRole}
         onSelectRole={handleSelectRole}
-        activeTab={currentRole === 'agent' && ['dashboard','takeoff'].includes(activeTab) ? 'ready_to_sell' : activeTab}
+        activeTab={displayRole === 'agent' && ['dashboard','takeoff'].includes(activeTab) ? 'ready_to_sell' : activeTab}
         onSelectTab={handleTabSelect}
         unreadCount={unreadCount}
         onOpenMessages={() => handleTabSelect('messages')}
@@ -877,12 +903,12 @@ export default function App() {
       {/* Main Layout Container with Desktop Locked-In Docked Sidebar & Mobile Drawer */}
       <div className="flex-1 min-h-0 flex overflow-hidden relative">
         {/* Desktop Sidebar (Toggleable via left hamburger menu button) */}
-        {currentRole !== 'landing' && isSidebarOpen && (
+        {displayRole !== 'landing' && isSidebarOpen && (
           <aside className="hidden lg:flex flex-col w-64 xl:w-72 shrink-0 border-r border-transparent bg-transparent z-20 h-full overflow-hidden transition-all duration-200">
             <Sidebar
               currentUser={currentUser}
-              currentRole={currentRole}
-              activeTab={currentRole === 'agent' && ['dashboard','takeoff'].includes(activeTab) ? 'ready_to_sell' : activeTab}
+              currentRole={displayRole}
+              activeTab={displayRole === 'agent' && ['dashboard','takeoff'].includes(activeTab) ? 'ready_to_sell' : activeTab}
               onSelectTab={handleTabSelect}
               onSelectRole={handleSelectRole}
               unreadCount={unreadCount}
@@ -895,7 +921,7 @@ export default function App() {
         )}
 
         {/* Mobile Slide-in Drawer (Only on mobile/tablet <lg when opened via menu toggle) */}
-        {isSidebarOpen && currentRole !== 'landing' && (
+        {isSidebarOpen && displayRole !== 'landing' && (
           <div className="lg:hidden fixed inset-0 z-50 flex pointer-events-auto">
             {/* Clickable Backdrop - closes drawer cleanly */}
             <div
@@ -906,8 +932,8 @@ export default function App() {
             <div className="relative w-72 sm:w-80 max-w-[85vw] h-full bg-transparent shadow-2xl z-10 flex flex-col overflow-hidden animate-in slide-in-from-left duration-200">
               <Sidebar
                 currentUser={currentUser}
-                currentRole={currentRole}
-                activeTab={currentRole === 'agent' && ['dashboard','takeoff'].includes(activeTab) ? 'ready_to_sell' : activeTab}
+                currentRole={displayRole}
+                activeTab={displayRole === 'agent' && ['dashboard','takeoff'].includes(activeTab) ? 'ready_to_sell' : activeTab}
                 onSelectTab={tab => {
                   handleTabSelect(tab);
                   setIsSidebarOpen(false);
@@ -938,14 +964,12 @@ export default function App() {
           data-page={activeTab}
           tabIndex={-1}
           style={{
-            backgroundColor: currentRole !== 'landing' && colors?.backgroundColor ? colors.backgroundColor : undefined,
+            backgroundColor: displayRole !== 'landing' && colors?.backgroundColor ? colors.backgroundColor : undefined,
           }}
-          className="flex-1 min-h-0 w-full min-w-0 overflow-y-auto text-stone-900 relative z-10"
+          className="flex-1 min-h-0 w-full min-w-0 overflow-y-auto text-stone-900 relative"
         >
-          {moduleLoadError ? (
-            <ModuleLoadError error={moduleLoadError} />
-          ) : <Suspense fallback={<ViewLoader />}>
-            {currentRole === 'landing' ? (
+          <ModuleBoundary key={`${currentPath}:${moduleAttempt}`} retry={retryModule}><Suspense fallback={<ModuleLoader retry={retryModule}/>}>
+            {displayRole === 'landing' ? (
           <LandingPage
             swineList={swineList}
             barangays={barangays}
@@ -955,10 +979,10 @@ export default function App() {
             onNavigateTab={handleTabSelect}
             onOpenLogin={() => handleOpenLogin('admin')}
           />
-        ) : !canAccessTab(currentRole,activeTab) ? <AccessDenied403 moduleName={activeTab.replaceAll('_',' ')} onBackToDashboard={()=>handleTabSelect('dashboard')} /> : currentRole === 'agent' ? (
+        ) : !canAccessTab(displayRole,activeTab) ? <AccessDenied403 moduleName={activeTab.replaceAll('_',' ')} onBackToDashboard={()=>handleTabSelect('dashboard')} /> : displayRole === 'agent' ? (
           activeTab === 'gis' ? (
             <div className="p-4 sm:p-6 w-full">
-              <GisMap swineList={swineList} barangays={barangays} currentUser={currentUser} currentRole="agent" onViewSwineRecord={handleViewSwineRecord} />
+              <GisMap syncStatus={gisSyncStatus} swineList={swineList} barangays={barangays} currentUser={currentUser} currentRole="agent" onViewSwineRecord={handleViewSwineRecord} />
             </div>
           ) : activeTab === 'messages' ? (
             <MessagingCenter
@@ -985,7 +1009,7 @@ export default function App() {
                 swineList={swineList}
                 barangays={barangays}
                 currentUser={currentUser}
-                currentRole={currentRole}
+                currentRole={displayRole}
                 onNavigateTab={handleTabSelect}
                 onAddSwine={() => {
                   setEditingSwine(null);
@@ -1010,7 +1034,7 @@ export default function App() {
               <BarangayBiosecurity
                 barangays={barangays}
                 currentUser={currentUser}
-                currentRole={currentRole}
+                currentRole={displayRole}
                 onRefresh={refreshAllData}
               />
             )}
@@ -1053,16 +1077,17 @@ export default function App() {
                 </div>
 
                 <GisMap
+                  syncStatus={gisSyncStatus}
                   swineList={
-                    currentRole === 'focal' && currentUser?.assignedBarangay
+                    displayRole === 'focal' && currentUser?.assignedBarangay
                       ? swineList.filter(s => (s.barangay || '').toLowerCase() === (currentUser.assignedBarangay || '').toLowerCase())
                       : swineList
                   }
                   barangays={barangays}
-                  selectedBarangay={gisSelectedBarangay || (currentRole === 'focal' ? currentUser?.assignedBarangay : undefined)}
+                  selectedBarangay={gisSelectedBarangay || (displayRole === 'focal' ? currentUser?.assignedBarangay : undefined)}
                   initialCenter={gisInitialCenter}
                   currentUser={currentUser}
-                  currentRole={currentRole}
+                  currentRole={displayRole}
                   targetSwineId={gisTargetSwineId}
                   onViewSwineRecord={handleViewSwineRecord}
                   onPickLocation={(lat, lng, containingBarangay) => {
@@ -1074,7 +1099,7 @@ export default function App() {
               </div>
             )}
 
-            {activeTab === 'asf_ordinance' && currentRole !== 'focal' && (
+            {activeTab === 'asf_ordinance' && displayRole !== 'focal' && (
               <ASFOrdinanceModule
                 barangays={barangays}
                 currentUser={currentUser}
@@ -1112,7 +1137,7 @@ export default function App() {
                 swineList={swineList}
                 barangays={barangays}
                 currentUser={currentUser}
-                currentRole={currentRole}
+                currentRole={displayRole}
                 onEditSwine={handleEditSwine}
                 onIssueCertificate={handleIssueCertificateForSwine}
                 onViewOnMap={handleViewSwineOnMap}
@@ -1150,6 +1175,17 @@ export default function App() {
                 <AccessDenied403
                   onBackToDashboard={() => handleTabSelect('dashboard')}
                   moduleName="Manage Barangays"
+                />
+              )
+            )}
+
+            {activeTab === 'activity_log' && (
+              isAdmin ? (
+                <ActivityLog />
+              ) : (
+                <AccessDenied403
+                  onBackToDashboard={() => handleTabSelect('dashboard')}
+                  moduleName="Activity Log"
                 />
               )
             )}
@@ -1317,12 +1353,12 @@ export default function App() {
             )}
           </>
         )}
-          </Suspense>}
+          </Suspense></ModuleBoundary>
       </main>
     </div>
 
       {/* Batch Import Modal */}
-      <Suspense fallback={null}>
+      {isBatchModalOpen && <Suspense fallback={null}>
         <BatchImportModal
           isOpen={isBatchModalOpen}
           onClose={() => setIsBatchModalOpen(false)}
@@ -1333,7 +1369,7 @@ export default function App() {
             handleTabSelect('records');
           }}
         />
-      </Suspense>
+      </Suspense>}
 
       {/* Database Backup & Restore Modal */}
       <BackupModal
@@ -1353,14 +1389,15 @@ export default function App() {
         }}
         onLoginSuccess={handleLoginSuccess}
         initialRole={authModalRole}
+        sessionExpired={Boolean(returnPathRef.current)}
       />
 
       {/* Floating DA Hinunangan Biosecurity Assistant */}
       <Suspense fallback={null}>
         <BiosecurityAssistant
-          key={`${currentUser?.id || 'public'}:${currentRole}:${currentUser?.assignedBarangay || ''}`}
-          currentUser={currentUser}
-          currentRole={currentRole}
+          key={`${currentUser?.id || 'public'}:${displayRole}:${currentUser?.assignedBarangay || ''}`}
+          currentUser={isPublicView ? null : currentUser}
+          currentRole={displayRole}
           onNavigateTab={handleTabSelect}
           swineList={swineList}
           barangays={barangays}

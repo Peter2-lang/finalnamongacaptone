@@ -4,7 +4,7 @@ import {fixture} from './support/sessionFixture';
 for(const role of ['super_admin','admin','focal','agent'])test(`${role}: refresh waits for verified profile without landing flash and retains language`,async({page})=>{
  test.setTimeout(300000);
  await fixture(page,role);
- const routes=role==='super_admin'?['/superadmin/dashboard','/gis','/records','/add_swine','/superadmin/system-appearance']:role==='agent'?['/takeoff','/gis','/messages','/account']:['/dashboard','/records','/add_swine','/gis','/biosecurity','/messages','/account'];
+ const routes=role==='super_admin'?['/kamirani/dashboard','/gis','/records','/add_swine','/kamirani/system-appearance']:role==='agent'?['/takeoff','/gis','/messages','/account']:['/dashboard','/records','/add_swine','/gis','/biosecurity','/messages','/account'];
  await page.addInitScript(()=>{
   localStorage.setItem('app_language','ceb');
   (window as any).landingFlashed=false;
@@ -49,7 +49,7 @@ test('chat sends history and language once, clears conversation and handles fail
   payloads.push(route.request().postDataJSON());await route.fulfill({status:fail?503:200,json:fail?{success:false,error:'The AI assistant is temporarily unavailable.'}:{success:true,reply:payloads.length===1?'A pig is a domesticated mammal raised for meat and breeding.':'Adunay 0 ka bag-ong rekord karong adlawa.'}});
  });
  await page.goto('/records');await page.getByRole('button',{name:'Open Biosecurity Assistant',exact:true}).click();
- const input=page.locator('aside input').last();await input.fill('What is a pig?');await input.press('Enter');
+ const input=page.locator('aside textarea').last();await input.fill('What is a pig?');await input.press('Enter');
  await expect(page.getByText('A pig is a domesticated mammal raised for meat and breeding.',{exact:true})).toBeVisible();
  expect(payloads).toHaveLength(1);expect(payloads[0].language).toBe('en');
  await page.locator('header select').first().selectOption('ceb',{force:true});

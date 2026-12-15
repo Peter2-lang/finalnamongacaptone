@@ -1,3 +1,5 @@
+import { showToast } from '../../utils/toast';
+import { farmerProfileFields, registrationStatuses, type FarmerSwineDraft } from '../../utils/farmerSwineRegistration';
 import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
 import { useLanguage } from '../../context/LanguageContext';
 import { ConfirmDialog } from '../common/ConfirmDialog';
@@ -61,7 +63,7 @@ import {
 } from '../common/ContactNumberInput';
 import { GisMap } from '../gis/GisMap';
 import { getBarangayCoordinates, HINUNANGAN_BARANGAYS } from '../../data/barangays';
-import { findBarangayContainingPoint } from '../../utils/gisCalculations';
+import { findBarangayContainingPoint, hasValidGisLocation } from '../../utils/gisCalculations';
 import { SwineMatrixModal } from './SwineMatrixModal';
 import {
   calculateAgeFromBirthDate,
@@ -97,6 +99,9 @@ interface SwineFormProps {
   currentUser: UserAccount | null;
   initialData?: SwineRecord | null;
   initialFarmer?: FarmerSelection | null;
+  batchFormRef?: React.Ref<HTMLFormElement>;
+  onCollectDraft?: (draft: FarmerSwineDraft) => void;
+  onDraftChange?: () => void;
   initialCoordinates?: { latitude: number; longitude: number; barangay?: string } | null;
   onSuccess: (record: SwineRecord) => void;
   onCancel?: () => void;
@@ -110,6 +115,9 @@ export const SwineForm: React.FC<SwineFormProps> = ({
   initialData,
   initialFarmer,
   initialCoordinates,
+  batchFormRef,
+  onCollectDraft,
+  onDraftChange,
   onSuccess,
   onCancel,
   onOpenBatchModal,
@@ -159,7 +167,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
     }
     return '';
   });
-  const [earTagNo, setEarTagNo] = useState<string>(pigIdTag);
+  const [earTagNo, setEarTagNo] = useState<string>(onCollectDraft ? '' : pigIdTag);
 
   const [farmerName, setFarmerName] = useState(initialFarmer?.farmerName || initialData?.farmerName || '');
 
@@ -214,11 +222,23 @@ export const SwineForm: React.FC<SwineFormProps> = ({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [showDiscardChangesConfirm, setShowDiscardChangesConfirm] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitError, setSubmitErrorState] = useState<string | null>(null);
+  const [submitErrorKind, setSubmitErrorKind] = useState<'validation' | 'save'>('validation');
+  const formTopRef = useRef<HTMLDivElement>(null);
+  // Validation problems are shown in the banner at the top of the form (scrolled into view), not in a blocking alert.
+  const setSubmitError = (message: string | null) => {
+    if (message) setSubmitErrorKind('validation');
+    setSubmitErrorState(message);
+  };
+  const showFormError = (message: string) => {
+    setSubmitError(message);
+    requestAnimationFrame(() => formTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [swineRecordId] = useState(() => initialData?.id || crypto.randomUUID());
   const saveCompletedRef = useRef(false);
+  const mapPickerRef = useRef<HTMLDivElement>(null);
   const submissionInProgressRef = useRef(false);
   const fieldElementRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const attachmentPathsRef = useRef<Array<{ path: string; documentId?: string }>>([]);
@@ -276,9 +296,9 @@ export const SwineForm: React.FC<SwineFormProps> = ({
   };
 
   // GIS Pen Coordinates & Setback Buffers
-  const defaultBgObj = barangays.find(b => b.name === defaultBarangay) || barangays[0];
-  const [latitude, setLatitude] = useState<number>(initialCoordinates?.latitude || initialData?.latitude || defaultBgObj?.latitude || 10.3969);
-  const [longitude, setLongitude] = useState<number>(initialCoordinates?.longitude || initialData?.longitude || defaultBgObj?.longitude || 125.1999);
+  const initialLocation = initialCoordinates || initialData;
+  const [latitude, setLatitude] = useState<number>(initialLocation && hasValidGisLocation(initialLocation) ? initialLocation.latitude : NaN);
+  const [longitude, setLongitude] = useState<number>(initialLocation && hasValidGisLocation(initialLocation) ? initialLocation.longitude : NaN);
   const [showMapPicker, setShowMapPicker] = useState(true);
   const [allExistingSwine, setAllExistingSwine] = useState<SwineRecord[]>(() => storageService.getSwineRecords());
 
@@ -439,31 +459,46 @@ export const SwineForm: React.FC<SwineFormProps> = ({
   const handleBarangayChange = (newBg: string) => {
     setBarangay(newBg);
     if (hasSelectedLocationRef.current) return;
-    const coords = getBarangayCoordinates(newBg);
-    setLatitude(coords.latitude);
-    setLongitude(coords.longitude);
+
   };
 
-  // Re-center to Brgy GPS
+  // Clear selected GPS
   const handleRecenterToBrgyGps = () => {
     hasSelectedLocationRef.current = false;
-    const coords = getBarangayCoordinates(barangay);
-    setLatitude(coords.latitude);
-    setLongitude(coords.longitude);
+    setHasUnsavedChanges(true);
+    setLatitude(NaN);
+    setLongitude(NaN);
   };
 
   const handleGetLiveGps = () => {
     if (!navigator.geolocation) {
-      alert('Geolocation is not supported by your browser.');
+      showToast('Geolocation is not supported by your browser.', 'error');
       return;
     }
     navigator.geolocation.getCurrentPosition(
       pos => {
-        setLatitude(Number(pos.coords.latitude.toFixed(6)));
-        setLongitude(Number(pos.coords.longitude.toFixed(6)));
+        const { latitude: lat, longitude: lng } = pos.coords;
+        const detected = findBarangayContainingPoint(lat, lng);
+        if (!detected || !isPointInsideHinunangan(lat, lng)) {
+          showToast('Current GPS is outside configured Hinunangan boundaries. Select the farm location manually.', 'error');
+          return;
+        }
+        if (currentUser?.role === 'focal' && detected.toLowerCase() !== (currentUser.assignedBarangay || '').toLowerCase()) {
+          showToast('Select a location inside your assigned barangay.', 'error');
+          return;
+        }
+        if (onCollectDraft && detected.toLowerCase() !== barangay.toLowerCase()) {
+          setSubmitError(`Select a location inside the farmer’s barangay (${barangay}).`);
+          return;
+        }
+        hasSelectedLocationRef.current = true;
+        setHasUnsavedChanges(true);
+        setLatitude(lat);
+        setLongitude(lng);
+        if (!onCollectDraft) setBarangay(detected);
       },
       err => {
-        alert('Could not acquire current GPS: ' + err.message);
+        showToast('Could not acquire current GPS: ' + err.message, 'error');
       },
       { enableHighAccuracy: true }
     );
@@ -606,13 +641,13 @@ export const SwineForm: React.FC<SwineFormProps> = ({
       fld_health_notes: notes,
       fld_governing_ordinance: selectedOrdinanceCode,
       governingOrdinance: selectedOrdinanceCode,
-      fld_gps_coordinates: `${latitude},${longitude}`,
+      fld_gps_coordinates: onCollectDraft && (!Number.isFinite(latitude) || !Number.isFinite(longitude)) ? undefined : `${latitude},${longitude}`,
       fld_ready_to_sell: readyToSell,
       fld_estimated_price: estimatedPricePhp,
       fld_target_sell_date: targetSellDate,
     };
     const value = standardValues[field.id];
-    if (value !== undefined) return value;
+    if (value !== undefined || (onCollectDraft && field.id === 'fld_gps_coordinates')) return value;
 
     const key = getFieldKey(field);
     return customFieldValues[field.id] ?? customFieldValues[key] ?? field.defaultValue;
@@ -630,6 +665,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
               field.isFixed ||
               field.isAutoGenerated ||
               field.id === 'fld_ear_tag' ||
+              (onCollectDraft && farmerProfileFields.has(field.id)) ||
               field.id === 'fld_governing_ordinance' ||
               field.id === 'governingOrdinance'
             ) {
@@ -696,6 +732,18 @@ export const SwineForm: React.FC<SwineFormProps> = ({
     if (field.visible === false) return null;
 
     // 1. Ear Tag / Pig ID Tag (Immutable format: HIN-YYYY-XXXX)
+    if (field.id === 'fld_ear_tag' && onCollectDraft) {
+      return (
+        <div className="space-y-2">
+          <p className="text-sm font-semibold">Pig ID Tag is assigned when saved to the registry.</p>
+          <label className="block text-sm font-semibold">
+            Ear Tag Number {field.required && '*'}
+            <input className="mt-1 w-full rounded-xl border border-stone-300 p-2"
+              value={earTagNo} maxLength={100} onChange={event => setEarTagNo(event.target.value)} />
+          </label>
+        </div>
+      );
+    }
     if (field.id === 'fld_ear_tag') {
       return (
         <div key={field.id} className="sm:col-span-2">
@@ -1485,10 +1533,10 @@ export const SwineForm: React.FC<SwineFormProps> = ({
                 type="button"
                 onClick={handleRecenterToBrgyGps}
                 className="bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-300 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-                title="Reset coordinates to official Barangay centroid GPS"
+                title="Clear coordinates and select the actual farm location"
               >
                 <RefreshCw className="w-3.5 h-3.5 text-stone-600" />
-                <span>Re-center to Brgy GPS</span>
+                <span>Clear selected GPS</span>
               </button>
               <button
                 type="button"
@@ -1557,7 +1605,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
                   className="bg-red-600 hover:bg-red-700 text-white font-bold text-xs px-3.5 py-2 rounded-xl shadow-xs shrink-0 flex items-center gap-1.5 transition cursor-pointer self-start sm:self-center"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Snap to Brgy. {barangay} GPS</span>
+                  <span>Clear GPS and select farm location</span>
                 </button>
               )}
             </div>
@@ -1572,7 +1620,11 @@ export const SwineForm: React.FC<SwineFormProps> = ({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setShowMapPicker(true)}
+                onClick={() => {
+                  // Open the map (if collapsed) and bring it into view so the user can click to place the pin.
+                  setShowMapPicker(true);
+                  requestAnimationFrame(() => mapPickerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+                }}
                 className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] px-3 py-1.5 rounded-lg shadow-xs flex items-center gap-1 transition cursor-pointer"
               >
                 <MapPin className="w-3.5 h-3.5" />
@@ -1599,8 +1651,8 @@ export const SwineForm: React.FC<SwineFormProps> = ({
                 type="number"
                 step="0.000001"
                 required
-                value={latitude}
-                onChange={e => setLatitude(Number(e.target.value))}
+                value={Number.isFinite(latitude) ? latitude : ''}
+                onChange={e => { hasSelectedLocationRef.current = true; setLatitude(e.target.value === '' ? NaN : Number(e.target.value)); }}
                 placeholder="10.3969"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 font-mono font-bold text-stone-900 bg-stone-50/50 focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
               />
@@ -1614,8 +1666,8 @@ export const SwineForm: React.FC<SwineFormProps> = ({
                 type="number"
                 step="0.000001"
                 required
-                value={longitude}
-                onChange={e => setLongitude(Number(e.target.value))}
+                value={Number.isFinite(longitude) ? longitude : ''}
+                onChange={e => { hasSelectedLocationRef.current = true; setLongitude(e.target.value === '' ? NaN : Number(e.target.value)); }}
                 placeholder="125.1999"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 font-mono font-bold text-stone-900 bg-stone-50/50 focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
               />
@@ -1750,7 +1802,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
             </div>
 
             {showMapPicker && (
-              <div className="mt-1 rounded-2xl overflow-hidden border border-stone-300 shadow-sm relative">
+              <div ref={mapPickerRef} className="mt-1 rounded-2xl overflow-hidden border border-stone-300 shadow-sm relative">
                 <GisMap
                   swineList={allExistingSwine}
                   barangays={barangays}
@@ -1758,20 +1810,25 @@ export const SwineForm: React.FC<SwineFormProps> = ({
                   currentUser={currentUser}
                   currentRole={currentUser?.role || 'admin'}
                   isLocationPicker={true}
-                  initialCenter={[latitude, longitude]}
+                  initialCenter={Number.isFinite(latitude) && Number.isFinite(longitude) ? [latitude, longitude] : undefined}
                   onPickLocation={(lat, lng, closestBg) => {
+                    // Keep fields aligned with the displayed pin, including invalid selections.
+                    hasSelectedLocationRef.current = true;
+                    setLatitude(lat);
+                    setLongitude(lng);
                     if (!closestBg || !isPointInsideHinunangan(lat, lng)) {
-                      alert('Selected location is outside configured Hinunangan barangay boundaries. Please select a valid barangay location.');
+                      showToast('Selected location is outside configured Hinunangan barangay boundaries. Please select a valid barangay location.', 'error');
                       return;
                     }
                     if (currentUser?.role === 'focal' && closestBg.toLowerCase() !== (currentUser.assignedBarangay || '').toLowerCase()) {
-                      alert(`You may only select a location inside your assigned barangay (${currentUser.assignedBarangay || 'not assigned'}).`);
+                      showToast(`You may only select a location inside your assigned barangay (${currentUser.assignedBarangay || 'not assigned'}).`, 'error');
                       return;
                     }
                     hasSelectedLocationRef.current = true;
                     setLatitude(lat);
                     setLongitude(lng);
-                    if (closestBg && currentUser?.role !== 'focal') {
+                    setHasUnsavedChanges(true);
+                    if (!onCollectDraft && closestBg && currentUser?.role !== 'focal') {
                       setBarangay(closestBg);
                     }
                   }}
@@ -1797,6 +1854,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
               onChange={e => {
                 setReadyToSell(e.target.checked);
                 if (e.target.checked) setStatus('ready_to_sell');
+                else if (onCollectDraft && status === 'ready_to_sell') setStatus('healthy');
               }}
               className="w-4 h-4 text-amber-600 rounded border-amber-400 focus:ring-amber-500"
             />
@@ -2302,8 +2360,15 @@ export const SwineForm: React.FC<SwineFormProps> = ({
       return;
     }
 
+    if (onCollectDraft && getField('fld_ear_tag')?.required && getField('fld_ear_tag')?.visible !== false &&
+        formSchema.sections.some(section => section.visible !== false && section.fields.some(field => field.id === 'fld_ear_tag')) &&
+        !earTagNo.trim()) {
+      setSubmitError('Ear Tag Number is required.');
+      stopSubmission();
+      return;
+    }
     if (!farmerName.trim()) {
-      alert('Please enter the Farmer / Owner Name');
+      showFormError('Please enter the Farmer / Owner Name.');
       stopSubmission();
       return;
     }
@@ -2311,7 +2376,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
     if (!HINUNANGAN_BARANGAYS.some(b => b.name.toLowerCase() === barangay.trim().toLowerCase())) {
       const message = 'Please select a valid barangay before saving the swine record.';
       setSubmitError(message);
-      alert(message);
+      showFormError(message);
       stopSubmission();
       return;
     }
@@ -2330,7 +2395,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
     );
     let normalizedContactInput = farmerContact;
 
-    if (contactReq || farmerContact.trim()) {
+    if (!onCollectDraft && (contactReq || farmerContact.trim())) {
       let contactDigits = farmerContact.replace(/\D/g, '');
 
       if (contactDigits.startsWith('63')) {
@@ -2348,7 +2413,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
       if (!validContact) {
         setContactError(CONTACT_NUMBER_ERROR_MESSAGE);
         setContactTouched(true);
-        alert(CONTACT_NUMBER_ERROR_MESSAGE);
+        showFormError(CONTACT_NUMBER_ERROR_MESSAGE);
         stopSubmission();
         return;
       }
@@ -2359,40 +2424,44 @@ export const SwineForm: React.FC<SwineFormProps> = ({
     const ageResult = birthDate ? calculateSwineAge(birthDate) : null;
     if (ageResult && !ageResult.isValid) {
       setBirthDateError(ageResult.errorMessage || 'Date of birth cannot be in the future.');
-      alert(ageResult.errorMessage || translateInterfaceText("Date of birth cannot be in the future."));
+      showFormError(ageResult.errorMessage || translateInterfaceText("Date of birth cannot be in the future."));
       stopSubmission();
       return;
     }
 
-    // Strict Geographic Exclusivity Check: Registration is strictly exclusive to Municipality of Hinunangan
-    const exclusivityCheck = validateHinunanganRegistration(
-      Number(latitude),
-      Number(longitude),
-      barangay
-    );
-    if (!exclusivityCheck.isValidLocation) {
-      alert(
-        `LOCATION OUTSIDE THE REGISTRY AREA\n\n` +
-          `The specified pen GPS coordinates (${Number(latitude).toFixed(5)}, ${Number(longitude).toFixed(5)}) are outside the configured Hinunangan barangay boundaries.\n\n` +
-          `Select a point within the selected authorized barangay or click "Re-center to Brgy GPS".`
+    if (!onCollectDraft || Number.isFinite(latitude) || Number.isFinite(longitude)) {
+      // Strict Geographic Exclusivity Check: Registration is strictly exclusive to Municipality of Hinunangan
+      const exclusivityCheck = validateHinunanganRegistration(
+        Number(latitude),
+        Number(longitude),
+        barangay
       );
-      stopSubmission();
-      return;
-    }
-    const containingBarangay = findBarangayContainingPoint(Number(latitude), Number(longitude));
-    if (!containingBarangay || containingBarangay.toLowerCase() !== barangay.trim().toLowerCase()) {
-      const message = containingBarangay
-        ? `The GPS point is inside Barangay ${containingBarangay}, but the selected barangay is ${barangay}. Select a GPS pin inside the selected barangay.`
-        : 'The selected GPS point is outside configured barangay boundaries. Please select a valid location inside a Hinunangan barangay.';
-      setSubmitError(message);
-      alert(message);
-      stopSubmission();
-      return;
+      if (!exclusivityCheck.isValidLocation) {
+        const message = (
+          `LOCATION OUTSIDE THE REGISTRY AREA\n\n` +
+            `The specified pen GPS coordinates (${Number(latitude).toFixed(5)}, ${Number(longitude).toFixed(5)}) are outside the configured Hinunangan barangay boundaries.\n\n` +
+            `Select a point within the selected authorized barangay or click "Clear selected GPS".`
+        );
+        if (onCollectDraft) setSubmitError(message);
+        else showFormError(message);
+        stopSubmission();
+        return;
+      }
+      const containingBarangay = findBarangayContainingPoint(Number(latitude), Number(longitude));
+      if (!containingBarangay || containingBarangay.toLowerCase() !== barangay.trim().toLowerCase()) {
+        const message = containingBarangay
+          ? `The GPS point is inside Barangay ${containingBarangay}, but the selected barangay is ${barangay}. Select a GPS pin inside the selected barangay.`
+          : 'The selected GPS point is outside configured barangay boundaries. Please select a valid location inside a Hinunangan barangay.';
+        setSubmitError(message);
+        if (!onCollectDraft) showFormError(message);
+        stopSubmission();
+        return;
+      }
     }
 
-    const existingRecords = storageService.getSwineRecords();
+    const existingRecords = onCollectDraft ? [] : storageService.getSwineRecords();
     let recordPigIdTag = pigIdTag;
-    if (!initialData && !recordPigIdTag) {
+    if (!onCollectDraft && !initialData && !recordPigIdTag) {
       try {
         if (storageService.isEffectiveOffline()) {
           recordPigIdTag = generateNextPigIdTag(existingRecords);
@@ -2413,7 +2482,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unable to assign a Pig ID Tag.';
         setSubmitError(message);
-        alert(message);
+        showFormError(message);
         stopSubmission();
         return;
       }
@@ -2433,15 +2502,16 @@ export const SwineForm: React.FC<SwineFormProps> = ({
         biosecurityWarningAcknowledged,
       },
       existingRecords,
-      initialData?.id
+      initialData?.id,
+      Boolean(onCollectDraft)
     );
 
     if (!validation.isValid) {
-      alert(validation.errorMessage || 'Validation error. Please verify the form inputs.');
+      showFormError(validation.errorMessage || 'Validation error. Please verify the form inputs.');
       stopSubmission();
       return;
     }
-    if (!initialData) {
+    if (!initialData && !onCollectDraft) {
       setPigIdTag(recordPigIdTag);
       setEarTagNo(recordPigIdTag);
     }
@@ -2454,7 +2524,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
       id: swineRecordId,
       farmerId: initialFarmer?.id || initialData?.farmerId,
       pigIdTag: recordPigIdTag,
-      earTagNo: recordPigIdTag,
+      earTagNo: onCollectDraft ? earTagNo.trim() : recordPigIdTag,
       registry_id: recordPigIdTag,
       farmerName,
       farmerContact: normalizedContact,
@@ -2553,6 +2623,26 @@ export const SwineForm: React.FC<SwineFormProps> = ({
       })(),
     };
 
+    if (onCollectDraft) {
+      const attachments: FarmerSwineDraft['attachments'] = [];
+      for (const section of formSchema.sections) {
+        if (section.visible === false) continue;
+        for (const field of section.fields) {
+          if (field.visible === false || field.id === 'fld_swine_photo' || (field.type !== 'file' && field.type !== 'image')) continue;
+          const key = getFieldKey(field);
+          const file = customFieldValues[field.id] ?? customFieldValues[key];
+          if (!(file instanceof File)) continue;
+          attachments.push({ id: field.id, key, type: field.type, file });
+          delete newRecord.customFields?.[field.id];
+          delete newRecord.customFields?.[key];
+        }
+      }
+      if (selectedPhotoFile) newRecord.photoUrl = undefined;
+      onCollectDraft({ record: newRecord, photo: selectedPhotoFile ?? undefined, attachments });
+      stopSubmission();
+      return;
+    }
+
     let uploadedPhotoPath: string | null = null;
     try {
       for (const section of formSchema.sections) {
@@ -2595,6 +2685,8 @@ export const SwineForm: React.FC<SwineFormProps> = ({
       const saved = await storageService.saveSwineRecordCloud(newRecord, Boolean(initialData));
       saveCompletedRef.current = true;
       setHasUnsavedChanges(false);
+      if (saved.isSynced === false) showToast('Saved on this device and queued for synchronization. It will be uploaded when the connection returns.', 'info');
+      else showToast('Swine record saved.', 'success');
       onSuccess(saved);
     } catch (err: any) {
       if (uploadedPhotoPath) {
@@ -2615,13 +2707,18 @@ export const SwineForm: React.FC<SwineFormProps> = ({
       }
       console.error('Error saving swine record to Supabase cloud:', err);
       const msg = err?.message || 'Failed to save swine record to Supabase cloud database. Please verify your connection and try again.';
-      setSubmitError(msg);
-      alert(`⚠️ Supabase Cloud Save Error:\n\n${msg}\n\nYour form data has been preserved. Correct the issue shown above and retry.`);
+      setSubmitErrorState(`${msg} Your form data has been kept; correct the issue and save again.`);
+      setSubmitErrorKind('save');
+      requestAnimationFrame(() => formTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     } finally {
       submissionInProgressRef.current = false;
       setIsSubmitting(false);
     }
   };
+
+  useEffect(() => {
+    if (hasUnsavedChanges) onDraftChange?.();
+  }, [hasUnsavedChanges, onDraftChange]);
 
   const handleCancel = () => {
     if (hasUnsavedChanges) {
@@ -2632,13 +2729,13 @@ export const SwineForm: React.FC<SwineFormProps> = ({
   };
 
   return (
-    <div className="max-w-5xl mx-auto py-6 px-4">
-      {/* Cloud Save Error Banner */}
+    <div ref={formTopRef} className="max-w-5xl mx-auto py-6 px-4 scroll-mt-4">
+      {/* Validation / Cloud Save Error Banner */}
       {submitError && (
-        <div className="mb-6 bg-red-50 border-2 border-red-300 rounded-3xl p-5 text-red-900 flex items-start gap-3 shadow-md animate-fade-in">
+        <div role="alert" className="mb-6 bg-red-50 border-2 border-red-300 rounded-3xl p-5 text-red-900 flex items-start gap-3 shadow-md animate-fade-in">
           <AlertCircle className="w-6 h-6 text-red-600 shrink-0 mt-0.5" />
           <div className="flex-1">
-            <h4 className="font-bold text-sm text-red-900">Database Synchronization Error</h4>
+            <h4 className="font-bold text-sm text-red-900">{submitErrorKind === 'save' ? 'The record could not be saved' : 'Please correct the form'}</h4>
             <p className="text-xs text-red-700 mt-1 leading-relaxed">{<LocalizedFeedback value={submitError} />}</p>
             <div className="mt-3 flex items-center gap-2">
               <button
@@ -2654,7 +2751,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
       )}
 
       {/* Top Banner */}
-      <div className="bg-gradient-to-r from-emerald-900 via-teal-900 to-emerald-950 text-white rounded-3xl p-6 sm:p-7 mb-6 shadow-md border border-emerald-700/50 flex flex-wrap items-center justify-between gap-4">
+      {!onCollectDraft && <div className="bg-gradient-to-r from-emerald-900 via-teal-900 to-emerald-950 text-white rounded-3xl p-6 sm:p-7 mb-6 shadow-md border border-emerald-700/50 flex flex-wrap items-center justify-between gap-4">
         <div>
           <span className="text-xs font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
             <Layers className="w-4 h-4" /> Official DA Registry Form & Biosecurity Protocol
@@ -2690,7 +2787,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
             </button>
           )}
         </div>
-      </div>
+      </div>}
 
       {/* Immediate Breeding Boar in High-Risk ASF Zone Warning Banner */}
       {showBoarASFWarning && (
@@ -2728,7 +2825,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
         </div>
       )}
 
-      {initialFarmer && (
+      {initialFarmer && !onCollectDraft && (
         <div className="mb-5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-950">
           <strong>Adding swine for registered farmer:</strong> {initialFarmer.farmerName} · Brgy. {initialFarmer.barangay}.
           Farmer information is preselected; this registration will link the new swine to the existing farmer.
@@ -2736,6 +2833,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
       )}
 
       <form
+        ref={batchFormRef}
         noValidate
         onSubmit={handleSubmit}
         onChange={() => setHasUnsavedChanges(true)}
@@ -2754,11 +2852,25 @@ export const SwineForm: React.FC<SwineFormProps> = ({
           </div>
         )}
 
+        {onCollectDraft && (
+          <label className="block text-sm font-semibold">
+            Swine Status
+            <select className="ml-2 max-w-full rounded-xl border border-stone-300 p-2"
+              value={readyToSell ? 'ready_to_sell' : status}
+              onChange={event => {
+                const next = event.target.value as SwineRecord['status'];
+                setStatus(next);
+                setReadyToSell(next === 'ready_to_sell');
+              }}>
+              {registrationStatuses.map(value => <option key={value} value={value}>{value.replaceAll('_', ' ')}</option>)}
+            </select>
+          </label>
+        )}
         {/* Schema-Driven Dynamic Sections matching Admin Customizer */}
         {formSchema.sections
           .filter(sec => sec.visible !== false)
           .map((sec, secIndex) => {
-            const visibleFields = (sec.fields || []).filter(f => f.visible !== false);
+            const visibleFields = (sec.fields || []).filter(f => f.visible !== false && (!onCollectDraft || !farmerProfileFields.has(f.id)));
             if (visibleFields.length === 0) return null;
 
             return (
@@ -2940,7 +3052,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
           })}
 
         {/* Submit Actions */}
-        <div className="flex items-center justify-end gap-3 pt-2">
+        {!onCollectDraft && <div className="flex items-center justify-end gap-3 pt-2">
           {onCancel && (
             <button
               type="button"
@@ -2968,7 +3080,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
                 : 'Save Record'}
             </span>
           </button>
-        </div>
+        </div>}
       </form>
 
       {/* Swine Growth & Weight Matrix Modal */}

@@ -1,10 +1,11 @@
+import {usePagePreference,text,tagQuery,choice} from '../../hooks/usePagePreference';
 import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
 import 'leaflet/dist/leaflet.css';
 import {escapeHtml} from '../../utils/exportEncoding';
 import { MapNavigationControls } from './MapNavigationControls';
 import { useApiSettings } from '../../services/apiSettings.ts';
-import React, { Component, useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import React, { Component, Suspense, lazy, useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import {
   MapPin,
   Layers,
@@ -47,6 +48,7 @@ import {
 import {
   HeatmapMode,
   computeBarangayGisMetrics,
+  hasValidGisLocation,
   filterSwineByAuthorization,
   generateHeatmapPoints,
   getHeatmapColor,
@@ -57,8 +59,10 @@ import {
   BarangayGisMetrics,
 } from '../../utils/gisCalculations';
 import { HeatmapClassificationFilters } from './HeatmapClassificationFilters';
-import { calculateSwineAge, formatDobDisplay } from '../../utils/swineRegistryLogic';
-import { GoogleGisMap } from './GoogleGisMap';
+import { GisPrintButton } from '../print/GisPrintButton';
+import { calculateSwineAge } from '../../utils/swineRegistryLogic';
+// Google Maps is only loaded when a user switches engines, so the default Leaflet map stays light.
+const GoogleGisMap = lazy(() => import('./GoogleGisMap').then(module => ({ default: module.GoogleGisMap })));
 
 // Custom 3D Swine Marker Icon with 🐖
 const createSwineMarkerIcon = (isReadyToSell: boolean, tagId: string = '') => {
@@ -68,7 +72,7 @@ const createSwineMarkerIcon = (isReadyToSell: boolean, tagId: string = '') => {
       <div style="background-color: ${bg}; color: white; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 2px solid white; box-shadow: 0 3px 6px rgba(0,0,0,0.4); font-size: 14px;">
         🐖
       </div>
-      <div style="background: rgba(24, 24, 27, 0.9); color: white; font-weight: 700; font-size: 9px; padding: 1px 4px; border-radius: 4px; border: 1px solid #3f3f46; white-space: nowrap; margin-top: 2px;">
+      <div style="background: rgba(24, 24, 27, 0.9); color: white; font-weight: 700; font-size: 10px; padding: 1px 4px; border-radius: 4px; border: 1px solid #3f3f46; white-space: nowrap; margin-top: 2px;">
         ${escapeHtml(tagId)}
       </div>
     </div>
@@ -89,7 +93,7 @@ const createFarmerMarkerIcon = (farmerName: string) => {
       <div style="background-color: #2563eb; color: white; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 1.5px solid white; box-shadow: 0 2px 5px rgba(0,0,0,0.35); font-size: 11px;">
         👤
       </div>
-      <div style="background: rgba(24, 24, 27, 0.9); color: white; font-weight: 700; font-size: 8px; padding: 1px 4px; border-radius: 4px; border: 1px solid #3f3f46; white-space: nowrap; margin-top: 2px;">
+      <div style="background: rgba(24, 24, 27, 0.9); color: white; font-weight: 700; font-size: 10px; padding: 1px 4px; border-radius: 4px; border: 1px solid #3f3f46; white-space: nowrap; margin-top: 2px;">
         ${escapeHtml(farmerName)}
       </div>
     </div>
@@ -128,7 +132,7 @@ const createBarangayTextLabel = (
       <div style="${bgStyle} padding: 2px 7px; border-radius: 6px; font-size: 11px; font-weight: 700; white-space: nowrap; font-family: system-ui, -apple-system, sans-serif; display: flex; align-items: center; gap: 4px; backdrop-blur: 4px; transition: all 0.2s ease;">
         <span style="width: 6px; height: 6px; border-radius: 50%; background: ${borderColor}; flex-shrink: 0;"></span>
         <span>${name}</span>
-        ${isUrban ? '<span style="font-size: 8px; font-weight: 800; opacity: 0.75; text-transform: uppercase;">• Urban</span>' : ''}
+        ${isUrban ? '<span style="font-size: 10px; font-weight: 800; opacity: 0.75; text-transform: uppercase;">• Urban</span>' : ''}
       </div>
     </div>
   `;
@@ -142,6 +146,7 @@ const createBarangayTextLabel = (
 };
 
 export interface GisMapProps {
+  syncStatus?: string;
   swineList: SwineRecord[];
   barangays: Barangay[];
   selectedBarangay?: string;
@@ -164,7 +169,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
   barangays,
   selectedBarangay,
   currentUser,
-  currentRole = currentUser?.role || 'admin',
+  currentRole = currentUser?.role || 'landing',
   onViewSwineRecord,
   onPickLocation,
   isLocationPicker = false,
@@ -229,8 +234,9 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
     suppliedSwineList, isFocal ? 'focal' : currentRole, authorizedBarangayName
   ), [suppliedSwineList, isFocal, currentRole, authorizedBarangayName]);
 
+  const preferenceOwner=`${currentUser?.id||'guest'}:${currentRole}:${currentUser?.assignedBarangay||''}`;
   // Map Controls State
-  const [mapMode, setMapMode] = useState<'street' | 'satellite' | 'terrain'>('street');
+  const [mapMode, setMapMode] = usePagePreference(preferenceOwner,'gis','mapMode','street',choice(['street','satellite','terrain'] as const));
   const [currentZoom, setCurrentZoom] = useState<number>(13);
 
   // Layer Visibility
@@ -246,17 +252,15 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
   const [boundaryOpacity, setBoundaryOpacity] = useState<number>(0.18);
 
   // Filter States
-  const [selectedBarangayFilter, setSelectedBarangayFilter] = useState<string>(
-    authorizedBarangayName || selectedBarangay || 'all'
-  );
-  const [selectedSwineType, setSelectedSwineType] = useState<string>('all');
-  const [selectedMarketStatus, setSelectedMarketStatus] = useState<string>('all');
-  const [selectedAsfZone, setSelectedAsfZone] = useState<string>('all');
+  const [selectedBarangayFilter,setSelectedBarangayFilter]=usePagePreference(preferenceOwner,'gis','barangay',authorizedBarangayName||selectedBarangay||'all',authorizedBarangayName?choice([authorizedBarangayName]):text);
+  const [selectedSwineType, setSelectedSwineType] = usePagePreference(preferenceOwner,'gis','selectedSwineType','all',text);
+  const [selectedMarketStatus, setSelectedMarketStatus] = usePagePreference(preferenceOwner,'gis','selectedMarketStatus','all',text);
+  const [selectedAsfZone, setSelectedAsfZone] = usePagePreference(preferenceOwner,'gis','selectedAsfZone','all',text);
 
   // UI Panels & Feedback
   const [isFilterPanelOpen, setIsFilterPanelOpen] = useState<boolean>(false);
   const [isLegendOpen, setIsLegendOpen] = useState<boolean>(() => typeof window === 'undefined' || window.matchMedia('(min-width: 640px)').matches);
-  const [searchTerm, setSearchTerm] = useState<string>('');
+  const [searchTerm, setSearchTerm] = usePagePreference(preferenceOwner,'gis','search','',tagQuery);
   const [accessWarning, setAccessWarning] = useState<string | null>(null);
   const [selectedBarangayData, setSelectedBarangayData] = useState<BarangayGisMetrics | null>(null);
 
@@ -290,24 +294,11 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
     return computeBarangayGisMetrics(barangays, swineList, authorizedBarangayName);
   }, [barangays, swineList, authorizedBarangayName]);
 
-  const heatmapSwine = useMemo(
-    () => filterSwineForHeatmap(selectedBarangayFilter === 'all' ? swineList : swineList.filter(s => s.barangay.trim().toLowerCase() === selectedBarangayFilter.trim().toLowerCase()), heatmapClasses, heatmapReadyOnly),
-    [swineList, selectedBarangayFilter, heatmapClasses, heatmapReadyOnly]
-  );
-  const heatmapBarangayMetrics = useMemo(
-    () => computeBarangayGisMetrics(barangays, heatmapSwine, authorizedBarangayName),
-    [barangays, heatmapSwine, authorizedBarangayName]
-  );
-
-  // Compute Heatmap Points
-  const heatmapData = useMemo(() => {
-    return generateHeatmapPoints(heatmapBarangayMetrics, heatmapMode);
-  }, [heatmapBarangayMetrics, heatmapMode]);
-
   // Filtered Swine Records for Display
   const filteredSwineRecords = useMemo(() => {
     return swineList.filter(s => {
       if (s.isArchived) return false;
+      if (selectedMarketStatus !== 'sold' && ['sold', 'deceased'].includes(String(s.status).toLowerCase())) return false;
 
       // 1. Strict Focal Person Restriction
       if (authorizedBarangayName) {
@@ -363,10 +354,24 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
     allBarangayMetrics,
   ]);
 
+  const heatmapSwine = useMemo(
+    () => filterSwineForHeatmap(filteredSwineRecords, heatmapClasses, heatmapReadyOnly),
+    [filteredSwineRecords, heatmapClasses, heatmapReadyOnly]
+  );
+  const heatmapBarangayMetrics = useMemo(
+    () => computeBarangayGisMetrics(barangays, heatmapSwine, authorizedBarangayName),
+    [barangays, heatmapSwine, authorizedBarangayName]
+  );
+
+  // Compute Heatmap Points
+  const heatmapData = useMemo(() => {
+    return generateHeatmapPoints(heatmapBarangayMetrics, heatmapMode);
+  }, [heatmapBarangayMetrics, heatmapMode]);
+
   // Swine with valid GPS coordinates
   const swineWithGps = useMemo(() => {
     return filteredSwineRecords.filter(
-      s => typeof s.latitude === 'number' && typeof s.longitude === 'number' && s.latitude > 0 && s.longitude > 0
+      s => hasValidGisLocation(s)
     );
   }, [filteredSwineRecords]);
 
@@ -743,18 +748,13 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
       swineMarkersRef.current.set(swine.id, marker);
 
       // Swine Info Popup
-      const weightDisplay = swine.actualWeightKg
-        ? `${swine.actualWeightKg} kg (Actual)`
-        : swine.estimatedWeightKg || (swine.weightKg ? `${swine.weightKg} kg` : 'N/A');
+      const weightDisplay = swine.actualWeightKg != null ? `${swine.actualWeightKg} kg` : 'Not recorded';
       const statusBadge = isReady
         ? '<span style="background: #fef3c7; color: #92400e; padding: 2px 6px; border-radius: 4px; font-weight: bold; font-size: 10px;">READY FOR SALE</span>'
         : `<span style="background: #d1fae5; color: #065f46; padding: 2px 6px; border-radius: 4px; font-weight: bold; font-size: 10px; text-transform: uppercase;">${escapeHtml(swine.status)}</span>`;
 
       const dobVal = swine.birthDate || swine.dateOfBirth || swine.date_of_birth || swine.dob;
       const calculatedAge = calculateSwineAge(dobVal);
-      const dobDisplay = formatDobDisplay(dobVal);
-      const sexDisplay = swine.gender ? swine.gender.toUpperCase() : (swine.sex ? swine.sex.toUpperCase() : 'Not recorded');
-      const breedDisplay = swine.breed || 'Standard Commercial';
       const swineIdDisplay = swine.registry_id || swine.pigIdTag || swine.earTagNo || 'N/A';
 
       const popupHtml = `
@@ -766,12 +766,13 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
           <div style="font-size: 11px; line-height: 1.6; margin-bottom: 10px;">
             <div><span style="color: #71717a;">Farmer:</span> <strong>${escapeHtml(swine.farmerName)}</strong></div>
             <div><span style="color: #71717a;">Barangay:</span> <strong>${escapeHtml(swine.barangay)}</strong></div>
-            <div><span style="color: #71717a;">Breed:</span> <strong>${escapeHtml(breedDisplay)}</strong></div>
-            <div><span style="color: #71717a;">Sex:</span> <strong>${escapeHtml(sexDisplay)}</strong></div>
-            <div><span style="color: #71717a;">Date of Birth:</span> <strong>${dobDisplay}</strong></div>
+            <div><span style="color: #71717a;">Swine Type:</span> <strong>${escapeHtml(swine.swineType)}</strong></div>
+            <div><span style="color: #71717a;">Registered:</span> <strong>${escapeHtml(swine.registeredAt || 'Not recorded')}</strong></div>
+            <div><span style="color: #71717a;">Ready to sell:</span> <strong>${isReady ? 'Yes' : 'No'}</strong></div>
+            ${swine.photoUrl && /^https?:\/\//i.test(swine.photoUrl) ? `<img src="${escapeHtml(swine.photoUrl)}" alt="Record photo" style="max-width:100%;max-height:140px;object-fit:contain" />` : ''}
             <div style="background: #ecfdf5; padding: 4px 6px; border-radius: 6px; margin: 4px 0; border: 1px solid #a7f3d0;">
               <span style="color: #065f46; font-weight: bold;">Age:</span>
-              <strong style="color: #064e3b; margin-left: 4px;">${calculatedAge.display}</strong>
+              <strong style="color: #064e3b; margin-left: 4px;">${escapeHtml(calculatedAge.isValid ? calculatedAge.display : swine.ageDays > 0 ? `${swine.ageDays} days` : 'Not recorded')}</strong>
             </div>
             <div><span style="color: #71717a;">Weight:</span> <strong>${escapeHtml(weightDisplay)}</strong></div>
             <div><span style="color: #71717a;">Status:</span> <strong style="text-transform: uppercase;">${escapeHtml(isReady ? 'Ready for Sale' : swine.status)}</strong></div>
@@ -782,7 +783,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
         </div>
       `;
 
-      if (!marker.getPopup()) marker.bindPopup(popupHtml);
+      if (!marker.getPopup()) marker.bindPopup(popupHtml, {maxWidth: 280, autoPan: false});
       else if (marker.getPopup()!.getContent() !== popupHtml) marker.setPopupContent(popupHtml);
       const bindRecordAction = () => {
         const btn = document.getElementById(`btn-view-swine-${swine.id}`);
@@ -876,9 +877,10 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
     }
   }, [selectedBarangay, allBarangayMetrics]);
 
-  // 8. Reactive Synchronize map camera and pin when initialCenter coordinates change
+  // 8. Synchronize selected coordinates without moving a location-picker camera.
   useEffect(() => {
-    if (initialCenter && initialCenter[0] && initialCenter[1]) {
+    if (isLocationPicker && !initialCenter) setDroppedPin(null);
+    if (initialCenter && Number.isFinite(initialCenter[0]) && Number.isFinite(initialCenter[1])) {
       if (isLocationPicker || initialManualPinMode) {
         setDroppedPin({
           lat: initialCenter[0],
@@ -932,7 +934,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
   }, [searchTerm, authorizedBarangayName, filteredSwineRecords, swineList]);
 
   return (
-    <div className="relative w-full h-[min(66dvh,720px)] min-h-[320px] overflow-hidden rounded-2xl border border-stone-200 bg-stone-900 shadow-xl select-none md:h-[min(76dvh,900px)] 2xl:h-[min(82dvh,1100px)]">
+    <div data-gis-print-container className="relative w-full h-[min(66dvh,720px)] min-h-[320px] overflow-hidden rounded-2xl border border-stone-200 bg-stone-900 shadow-xl select-none md:h-[min(76dvh,900px)] 2xl:h-[min(82dvh,1100px)]">
       {/* Top Warning Banner for Access Control */}
       {accessWarning && (
         <div className="absolute top-4 left-1/2 transform -translate-x-1/2 z-50 bg-rose-600/95 text-white px-5 py-2.5 rounded-xl shadow-2xl flex items-center gap-3 backdrop-blur-md border border-rose-300 animate-bounce text-sm font-semibold">
@@ -967,7 +969,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
       </div>
 
       {/* Top Right Controls & Search */}
-      <div className="absolute top-12 md:top-3 right-3 z-30 flex max-w-[calc(100%-1.5rem)] flex-wrap justify-end items-center gap-2">
+      <div data-gis-print-controls className="absolute top-12 2xl:top-3 right-3 z-30 flex max-w-[calc(100%-1.5rem)] flex-wrap justify-end items-center gap-2">
         {/* Search Bar */}
         <div className="relative">
           <div className="flex items-center bg-stone-900/90 border border-stone-700 rounded-xl px-2.5 py-1.5 shadow-md backdrop-blur-md text-xs text-white">
@@ -1084,6 +1086,13 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
             Terrain
           </button>
         </div>
+
+        {!isLocationPicker && (
+          <GisPrintButton
+            records={filteredSwineRecords}
+            scopeLabel={isFocal && authorizedBarangayName ? `Barangay ${authorizedBarangayName}` : 'All Hinunangan barangays'}
+          />
+        )}
 
         {/* Switch to Google Map Button */}
         {onSwitchToGoogle && (
@@ -1213,7 +1222,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
                     <option value="farmer_density">Farmer Density</option>
                     <option value="ready_to_sell">{translateInterfaceText("Ready-to-Sell Swine")}</option>
                     <option value="breeding_boar">Breeding Boar Density</option>
-                    <option value="registry_activity">Registry Activity Index</option>
+                    <option value="registry_activity">Registrations (last 30 days)</option>
                   </select>
                 </div>
 
@@ -1291,10 +1300,10 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
 
       {/* Manual Pin Mode Active Banner */}
       {isManualPinMode && (
-        <div className="absolute top-16 left-1/2 transform -translate-x-1/2 z-30 bg-emerald-950/95 border border-emerald-500 text-white px-4 py-2 rounded-2xl shadow-2xl backdrop-blur-md text-xs flex items-center gap-2 animate-bounce">
+        <div role="status" className="pointer-events-none absolute top-28 2xl:top-16 left-1/2 transform -translate-x-1/2 z-30 w-max max-w-[calc(100%-7rem)] bg-emerald-950/95 border border-emerald-500 text-white px-4 py-2 rounded-2xl shadow-2xl backdrop-blur-md text-xs flex items-center gap-2">
           <MapPin className="w-4 h-4 text-emerald-300" />
           <span><strong>Manual Pin Mode Active:</strong> Click anywhere on the map to drop a custom GPS coordinate pin for swine registration.</span>
-          <button onClick={() => setIsManualPinMode(false)} className="ml-2 text-emerald-300 hover:text-white font-bold cursor-pointer">×</button>
+          <button type="button" aria-label="Exit manual pin mode" onClick={() => setIsManualPinMode(false)} className="pointer-events-auto ml-2 text-emerald-300 hover:text-white font-bold cursor-pointer">×</button>
         </div>
       )}
 
@@ -1309,7 +1318,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
 
       {/* Selected Barangay Live Livestock Stats Card (Admin & Focal Inspector) */}
       {selectedBarangayData && (
-        <div className="absolute bottom-4 left-4 z-30 w-84 bg-stone-900/95 border border-stone-700 rounded-2xl p-4 shadow-2xl backdrop-blur-md text-white text-xs max-h-[85vh] overflow-y-auto">
+        <div className="absolute inset-x-2 bottom-2 z-[45] max-h-[60%] md:inset-x-auto md:left-14 md:top-36 md:bottom-auto md:z-30 md:w-84 md:max-h-[calc(100%-10rem)] bg-stone-900/95 border border-stone-700 rounded-2xl p-4 shadow-2xl backdrop-blur-md text-white text-xs overflow-y-auto">
           <div className="flex items-center justify-between pb-2 border-b border-stone-800">
             <div>
               <h4 className="font-bold text-sm text-emerald-400 flex items-center gap-1.5">
@@ -1375,6 +1384,14 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
             </div>
           </div>
 
+          <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
+            <span>Total registered records: {allBarangayMetrics.find(metric => metric.barangayName === selectedBarangayData.barangayName)?.totalRegisteredSwine || 0}</span>
+            <span>Active swine: {selectedBarangayData.activeSwine}</span>
+            <span>Farms with GPS: {selectedBarangayData.farmsWithGps}</span>
+            <span>Records with GPS: {selectedBarangayData.swineWithGps}</span>
+            <span>Missing GPS: {selectedBarangayData.swineWithoutGps}</span>
+            <span>Registrations (30 days): {selectedBarangayData.registrationActivity}</span>
+          </div>
           {selectedBarangayData.swineWithoutGps > 0 && (
             <div className="mt-2 p-2 bg-stone-800/60 rounded-xl border border-stone-700 text-[10px] text-stone-300">
               <span className="text-amber-400 font-semibold block mb-0.5">ℹ Geographic Polygon Association:</span>
@@ -1385,7 +1402,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
       )}
 
       {/* Map Legend (Permanent / Collapsible) */}
-      <div className="absolute bottom-4 right-4 z-30">
+      <div className="absolute bottom-24 right-4 z-30">
         {isLegendOpen ? (
           <div className="bg-stone-900/95 border border-stone-700 rounded-2xl p-3 shadow-2xl backdrop-blur-md text-white text-xs w-64 space-y-2">
             <div className="flex items-center justify-between pb-1 border-b border-stone-800">
@@ -1437,7 +1454,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
                         <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#8b5cf6]" />Moderate (11–30)</div>
                         <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#22c55e]" />Low (1–10); zero = no heat</div>
                       </div>
-                      <p className="text-[9px] text-stone-400">Colors show active registered swine counts in the selected classifications.</p>
+                      <p className="text-[10px] text-stone-400">Colors show active registered swine counts in the selected classifications.</p>
                     </>
                   ) : (
                     <>
@@ -1521,14 +1538,18 @@ class GoogleMapErrorBoundary extends React.Component<GoogleMapErrorBoundaryProps
 
 export const GisMap: React.FC<GisMapProps> = props => {
   const [engine, setEngine] = useState<'google' | 'leaflet'>('leaflet');
-
-  if (engine === 'google') {
-    return (
+  const authorized = filterSwineByAuthorization(props.swineList, props.currentRole || props.currentUser?.role, props.currentUser?.assignedBarangay);
+  const missing = authorized.filter(s => !s.isArchived && !hasValidGisLocation(s)).length;
+  return <div className="relative h-full min-h-[500px] w-full">
+    {!props.isLocationPicker && <div role="status" className="absolute bottom-1 left-2 z-40 max-w-[90%] rounded bg-stone-950/90 px-2 py-1 text-xs text-white">
+      {props.syncStatus || 'RECORD SNAPSHOT'} · {missing} records without valid GPS
+    </div>}
+    {engine === 'google' ? (
       <GoogleMapErrorBoundary onFallback={() => setEngine('leaflet')}>
-        <GoogleGisMap {...props} onSwitchToLeaflet={() => setEngine('leaflet')} />
+        <Suspense fallback={<div role="status" className="flex h-full min-h-[500px] items-center justify-center text-sm text-stone-500">Loading Google Maps…</div>}>
+          <GoogleGisMap {...props} onSwitchToLeaflet={() => setEngine('leaflet')} />
+        </Suspense>
       </GoogleMapErrorBoundary>
-    );
-  }
-
-  return <LeafletGisMap {...props} onSwitchToGoogle={() => setEngine('google')} />;
+    ) : <LeafletGisMap {...props} onSwitchToGoogle={() => setEngine('google')} />}
+  </div>;
 };

@@ -21,7 +21,7 @@ export function MapNavigationControls({onZoomIn,onZoomOut,onReset,onLocate}: Pro
       {enableHighAccuracy:true,timeout:15000,maximumAge:30000},
     );
   };
-  return <div className="absolute left-3 bottom-4 md:bottom-auto md:top-16 z-40 flex flex-col gap-1" onClick={event=>event.stopPropagation()} onDoubleClick={event=>event.stopPropagation()}>
+  return <div data-gis-print-controls className="absolute left-3 bottom-4 md:bottom-auto md:top-16 z-40 flex flex-col gap-1" onClick={event=>event.stopPropagation()} onDoubleClick={event=>event.stopPropagation()}>
     {[
       {label:'Zoom In (+)',Icon:ZoomIn,action:onZoomIn},
       {label:'Zoom Out (−)',Icon:ZoomOut,action:onZoomOut},

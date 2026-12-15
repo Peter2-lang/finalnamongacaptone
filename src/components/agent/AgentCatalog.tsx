@@ -1,5 +1,5 @@
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Search,
   Filter,
@@ -42,6 +42,12 @@ export const AgentCatalog: React.FC<AgentCatalogProps> = ({ swineList, barangays
 
   // Selected Swine for Listing Details Modal
   const [activeSwineDetail, setActiveSwineDetail] = useState<SwineRecord | null>(null);
+  useEffect(() => {
+    if (!activeSwineDetail) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setActiveSwineDetail(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [activeSwineDetail]);
 
   // Extract unique breeds available in the dataset
   const availableBreeds = useMemo(() => {
@@ -476,7 +482,7 @@ export const AgentCatalog: React.FC<AgentCatalogProps> = ({ swineList, barangays
 
       {/* Listing Details Modal (Strict View-Only Modal for Traders) */}
       {activeSwineDetail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+        <div role="dialog" aria-modal="true" aria-label="Swine listing details" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
           <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-stone-200 text-xs animate-in fade-in zoom-in-95">
             {/* Modal Header */}
             <div className="p-5 border-b border-stone-100 flex items-center justify-between sticky top-0 bg-white/95 backdrop-blur-md z-10">
@@ -488,6 +494,7 @@ export const AgentCatalog: React.FC<AgentCatalogProps> = ({ swineList, barangays
               </div>
               <button
                 type="button"
+                aria-label="Close listing details"
                 onClick={() => setActiveSwineDetail(null)}
                 className="p-1.5 text-stone-400 hover:text-stone-700 rounded-xl hover:bg-stone-100 transition cursor-pointer"
               >

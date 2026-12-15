@@ -171,7 +171,7 @@ export const LegalDocumentComboBox: React.FC<LegalDocumentComboBoxProps> = ({
                             {getCategoryLabel(doc.type)}
                           </span>
                           {doc.status === 'archived' && (
-                            <span className="text-[9px] bg-stone-200 text-stone-600 px-1.5 py-0.2 rounded-sm font-semibold flex items-center gap-0.5">
+                            <span className="text-[10px] bg-stone-200 text-stone-600 px-1.5 py-0.2 rounded-sm font-semibold flex items-center gap-0.5">
                               <Archive className="w-2.5 h-2.5" /><InterfaceText source="Archived" /></span>
                           )}
                         </div>

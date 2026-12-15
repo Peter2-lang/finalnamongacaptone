@@ -1,8 +1,12 @@
+import { alertError } from '../../utils/toast';
+import { AddFarmerSwineModal } from './AddFarmerSwineModal';
+import {usePagePreference,text,tagQuery,choice,flag,integer,dateFilter,recordReference,preferenceNavigationVersion} from '../../hooks/usePagePreference';
 import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
 import { registryFieldLabel, registrySectionTitle } from '../../i18n/registryLabels';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
 import {csvCell, escapeHtml} from '../../utils/exportEncoding';
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { logExportEvent } from '../../services/activityLogApi';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Search,
@@ -170,6 +174,7 @@ type EnhancedSwineRecord = SwineRecord & {
 type SwineRecordAction =
   | 'view'
   | 'farmer'
+  | 'add-swine'
   | 'map'
   | 'print'
   | 'pdf'
@@ -189,6 +194,7 @@ interface RecordActionOption {
 const recordActionIcons: Record<SwineRecordAction, React.ComponentType<React.SVGProps<SVGSVGElement>>> = {
   view: Eye,
   farmer: User,
+  'add-swine': Plus,
   map: MapPin,
   print: Printer,
   pdf: FileDown,
@@ -200,6 +206,9 @@ const recordActionIcons: Record<SwineRecordAction, React.ComponentType<React.SVG
   delete: Trash2,
 };
 
+const RECORD_ACTION_MENU_OPENED = 'da_record_action_menu_opened';
+const actionsColumnClass = 'sticky right-0 w-[120px] min-w-[120px] max-w-[120px] border-l border-stone-200 px-2 text-center shadow-2xs';
+
 const RecordActionMenu: React.FC<{
   label: string;
   actions: RecordActionOption[];
@@ -207,31 +216,52 @@ const RecordActionMenu: React.FC<{
   disabled?: boolean;
 }> = ({ label, actions, onAction, disabled = false }) => {
   const [open, setOpen] = useState(false);
-  const [position, setPosition] = useState<React.CSSProperties>({});
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const closeMenu = () => setOpen(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
+    const trigger = triggerRef.current;
+    const menu = menuRef.current;
+    if (!trigger || !menu) return;
+
+    const viewport = window.visualViewport;
     const updatePosition = () => {
-      const bounds = triggerRef.current?.getBoundingClientRect();
-      if (!bounds) return;
-      const width = Math.min(288, window.innerWidth - 24);
-      const maxHeight = Math.min(480, window.innerHeight - 24);
-      const estimatedHeight = Math.min(actions.length * 44 + 12, maxHeight);
-      const opensAbove = bounds.bottom + estimatedHeight + 8 > window.innerHeight;
-      setPosition({
-        position: 'fixed',
-        zIndex: 100,
-        width,
-        maxHeight,
-        overflowY: 'auto',
-        left: Math.max(12, Math.min(bounds.right - width, window.innerWidth - width - 12)),
-        top: opensAbove
-          ? Math.max(12, bounds.top - estimatedHeight - 8)
-          : bounds.bottom + 4,
-      });
+      const bounds = trigger.getBoundingClientRect();
+      const header = document.querySelector('.app-header')?.getBoundingClientRect();
+      const viewportTop = viewport?.offsetTop ?? 0;
+      const viewportLeft = viewport?.offsetLeft ?? 0;
+      const viewportWidth = viewport?.width ?? window.innerWidth;
+      const viewportHeight = viewport?.height ?? window.innerHeight;
+      const padding = 12;
+      const gap = 6;
+      const top = Math.max(viewportTop + padding, (header?.bottom ?? 0) + gap);
+      const bottom = viewportTop + viewportHeight - padding;
+      const left = viewportLeft + padding;
+      const right = viewportLeft + viewportWidth - padding;
+      if (!bounds.width || bounds.bottom <= top || bounds.top >= bottom ||
+          bounds.right <= left || bounds.left >= right) {
+        closeMenu();
+        return;
+      }
+
+      const width = Math.min(240, right - left);
+      menu.style.width = `${width}px`;
+      const naturalHeight = menu.scrollHeight + menu.offsetHeight - menu.clientHeight;
+      const desiredHeight = Math.min(naturalHeight, viewportHeight * 0.7);
+      const spaceBelow = Math.max(0, bottom - bounds.bottom - gap);
+      const spaceAbove = Math.max(0, bounds.top - gap - top);
+      const opensAbove = spaceBelow < desiredHeight && spaceAbove > spaceBelow;
+      const height = Math.min(desiredHeight, opensAbove ? spaceAbove : spaceBelow);
+
+      menu.style.left = `${Math.max(left, Math.min(bounds.right - width, right - width))}px`;
+      menu.style.maxHeight = `${height}px`;
+      menu.style.top = `${opensAbove ? bounds.top - gap - menu.offsetHeight : bounds.bottom + gap}px`;
+      menu.style.visibility = height > 0 ? 'visible' : 'hidden';
+    };
+    const onOtherMenuOpened = (event: Event) => {
+      if ((event as CustomEvent<HTMLButtonElement>).detail !== trigger) closeMenu();
     };
     const onOutsidePointer = (event: PointerEvent) => {
       if (!(event.target instanceof Node) ||
@@ -242,16 +272,22 @@ const RecordActionMenu: React.FC<{
     const onEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         closeMenu();
-        triggerRef.current?.focus();
+        trigger.focus({ preventScroll: true });
       }
     };
     updatePosition();
+    document.addEventListener(RECORD_ACTION_MENU_OPENED, onOtherMenuOpened);
     document.addEventListener('pointerdown', onOutsidePointer);
     document.addEventListener('keydown', onEscape);
     window.addEventListener('resize', updatePosition);
     window.addEventListener('scroll', updatePosition, true);
-    requestAnimationFrame(() => menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus());
+    viewport?.addEventListener('resize', updatePosition);
+    viewport?.addEventListener('scroll', updatePosition);
+    menu.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true });
     return () => {
+      document.removeEventListener(RECORD_ACTION_MENU_OPENED, onOtherMenuOpened);
+      viewport?.removeEventListener('resize', updatePosition);
+      viewport?.removeEventListener('scroll', updatePosition);
       document.removeEventListener('pointerdown', onOutsidePointer);
       document.removeEventListener('keydown', onEscape);
       window.removeEventListener('resize', updatePosition);
@@ -284,7 +320,10 @@ const RecordActionMenu: React.FC<{
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen(value => !value)}
+        onClick={event => {
+          if (!open) document.dispatchEvent(new CustomEvent(RECORD_ACTION_MENU_OPENED, { detail: event.currentTarget }));
+          setOpen(!open);
+        }}
         className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg border border-stone-300 bg-white px-2.5 text-xs font-semibold text-stone-800 hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-emerald-700 disabled:cursor-wait disabled:opacity-50"
       >
         <MoreVertical className="h-4 w-4" aria-hidden="true" />
@@ -295,9 +334,8 @@ const RecordActionMenu: React.FC<{
           ref={menuRef}
           role="menu"
           aria-label={label}
-          style={position}
           onKeyDown={handleMenuKeyDown}
-          className="rounded-xl border border-stone-200 bg-white p-1.5 shadow-2xl"
+          className="invisible fixed z-[100] overflow-y-auto overscroll-contain rounded-xl border border-stone-200 bg-white p-1.5 shadow-2xl"
         >
           {actions.map(item => {
             const Icon = recordActionIcons[item.action];
@@ -308,7 +346,7 @@ const RecordActionMenu: React.FC<{
                 role="menuitem"
                 onClick={() => {
                   closeMenu();
-                  triggerRef.current?.focus();
+                  triggerRef.current?.focus({ preventScroll: true });
                   onAction(item.action);
                 }}
                 className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-emerald-700 ${
@@ -359,42 +397,44 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
     storageService.getRegistryFormSchema()
   );
 
+  const preferenceOwner=`${currentUser?.id||'guest'}:${currentRole}:${currentUser?.assignedBarangay||''}`;
   // Search & Filter State
-  const [searchTerm, setSearchTerm] = useState('');
-  const [searchScope, setSearchScope] = useState<'all' | 'tag' | 'owner'>('all');
-  const [selectedBarangay, setSelectedBarangay] = useState<string>(
-    currentRole === 'focal' && currentUser?.assignedBarangay ? currentUser.assignedBarangay : 'all'
-  );
-  const [swineTypeFilter, setSwineTypeFilter] = useState<string>('all');
-  const [farmScaleFilter, setFarmScaleFilter] = useState<string>('all');
-  const [asfZoneFilter, setAsfZoneFilter] = useState<string>('all');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [biosecurityFilter, setBiosecurityFilter] = useState<'all' | 'warning' | 'no_warning'>('all');
-  const [readyFilter, setReadyFilter] = useState<'all' | 'ready' | 'not_ready'>('all');
-  const [ageFilter, setAgeFilter] = useState<'all' | 'under_1m' | '1_3m' | '4_6m' | '7_12m' | 'over_1y'>('all');
-  const [registeredFrom, setRegisteredFrom] = useState('');
-  const [registeredTo, setRegisteredTo] = useState('');
-  const [showArchived, setShowArchived] = useState<boolean>(false);
+  const [searchTerm, setSearchTerm] = usePagePreference(preferenceOwner,'records','search','',tagQuery);
+  const [searchScope, setSearchScope] = usePagePreference(preferenceOwner,'records','searchScope','all',choice(['all','tag','owner'] as const));
+  const [selectedBarangay,setSelectedBarangay]=usePagePreference(preferenceOwner,'records','barangay',currentRole==='focal'&&currentUser?.assignedBarangay?currentUser.assignedBarangay:'all',currentRole==='focal'?choice([currentUser?.assignedBarangay||'all']):text);
+  const [swineTypeFilter, setSwineTypeFilter] = usePagePreference(preferenceOwner,'records','swineTypeFilter','all',text);
+  const [farmScaleFilter, setFarmScaleFilter] = usePagePreference(preferenceOwner,'records','farmScaleFilter','all',text);
+  const [asfZoneFilter, setAsfZoneFilter] = usePagePreference(preferenceOwner,'records','asfZoneFilter','all',text);
+  const [statusFilter, setStatusFilter] = usePagePreference(preferenceOwner,'records','statusFilter','all',text);
+  const [biosecurityFilter, setBiosecurityFilter] = usePagePreference(preferenceOwner,'records','biosecurityFilter','all',choice(['all','warning','no_warning'] as const));
+  const [readyFilter, setReadyFilter] = usePagePreference(preferenceOwner,'records','readyFilter','all',choice(['all','ready','not_ready'] as const));
+  const [ageFilter, setAgeFilter] = usePagePreference(preferenceOwner,'records','ageFilter','all',choice(['all','under_1m','1_3m','4_6m','7_12m','over_1y'] as const));
+  const [registeredFrom, setRegisteredFrom] = usePagePreference(preferenceOwner,'records','registeredFrom','',dateFilter);
+  const [registeredTo, setRegisteredTo] = usePagePreference(preferenceOwner,'records','registeredTo','',dateFilter);
+  const [showArchived, setShowArchived] = usePagePreference(preferenceOwner,'records','archived',false,flag);
 
   // Sorting State
-  const [sortFieldKey, setSortFieldKey] = useState<string>('registeredAt');
-  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+  const [sortFieldKey, setSortFieldKey] = usePagePreference(preferenceOwner,'records','sortFieldKey','registeredAt',text);
+  const [sortOrder, setSortOrder] = usePagePreference(preferenceOwner,'records','sortOrder','desc',choice(['asc','desc'] as const));
 
   // Pagination State
-  const [currentPage, setCurrentPage] = useState<number>(1);
-  const [pageSize, setPageSize] = useState<number>(25);
+  const [currentPage, setCurrentPage] = usePagePreference(preferenceOwner,'records','page',1,integer(100000));
+  const [pageSize, setPageSize] = usePagePreference(preferenceOwner,'records','pageSize',25,integer(250));
 
   // Column Picker Management
   const [visibleColumnIds, setVisibleColumnIds] = useState<Record<string, boolean>>({});
   const [showColumnPicker, setShowColumnPicker] = useState<boolean>(false);
 
   // Modals & Selection
+  const [viewingId,setViewingId]=usePagePreference(preferenceOwner,'records','record','',recordReference);
+  const [hasFreshRecords,setHasFreshRecords]=useState(false);
   const [viewingRecord, setViewingRecord] = useState<SwineRecord | null>(null);
   const viewingRecordCloseRef = useRef<HTMLButtonElement>(null);
   const [expandedFarmerKey, setExpandedFarmerKey] = useState<string | null>(null);
   const [archiveConfirmRecord, setArchiveConfirmRecord] = useState<SwineRecord | null>(null);
   const [restoreConfirmRecord, setRestoreConfirmRecord] = useState<SwineRecord | null>(null);
   const [permanentDeleteConfirmRecord, setPermanentDeleteConfirmRecord] = useState<SwineRecord | null>(null);
+  const [addSwineSource, setAddSwineSource] = useState<SwineRecord | null>(null);
   const [recordActionNotice, setRecordActionNotice] = useState<{ message: string; success: boolean } | null>(null);
   const [isSavingRecordAction, setIsSavingRecordAction] = useState(false);
   const [permanentDeleteConfirmation, setPermanentDeleteConfirmation] = useState('');
@@ -425,7 +465,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
     if (!viewingRecord) return;
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const onEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setViewingRecord(null);
+      if (event.key === 'Escape') closeRecord();
     };
     document.addEventListener('keydown', onEscape);
     requestAnimationFrame(() => viewingRecordCloseRef.current?.focus());
@@ -476,6 +516,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
   }, []);
 
   const handleFetchFromDatabase = async (isManual = false) => {
+    if(!isManual){setHasFreshRecords(false);setViewingRecord(null);}
     if (isManual) {
       setIsRefreshingDb(true);
       setRefreshNotice('Fetching latest records...');
@@ -489,6 +530,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
         barangay: currentRole === 'focal' && currentUser?.assignedBarangay ? currentUser.assignedBarangay : undefined,
       });
       onRefresh();
+      setHasFreshRecords(true);
       if (isManual) {
         setRefreshNotice(`${total} records loaded`);
         setTimeout(() => setRefreshNotice(''), 3500);
@@ -530,16 +572,15 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
     setShowBulkDeleteModal(false);
   }, [showArchived]);
 
-  useEffect(() => {
-    if (initialViewingRecordId) {
-      const found = swineList.find(
-        s => s.id === initialViewingRecordId || s.pigIdTag === initialViewingRecordId
-      );
-      if (found) {
-        setViewingRecord(found);
-      }
-    }
-  }, [initialViewingRecordId, swineList]);
+  useEffect(()=>{if(initialViewingRecordId)setViewingId(initialViewingRecordId);},[initialViewingRecordId]);
+  useEffect(()=>{
+    if(!hasFreshRecords)return;
+    if(!viewingId){setViewingRecord(null);return;}
+    const found=swineList.find(record=>record.id===viewingId&&!record.isArchived&&(currentRole!=='focal'||record.barangay===currentUser?.assignedBarangay));
+    setViewingRecord(found||null);
+  },[hasFreshRecords,viewingId,swineList]);
+  const openRecord=(record:SwineRecord)=>{setViewingId(record.id);setViewingRecord(record);};
+  const closeRecord=()=>{setViewingId('');setViewingRecord(null);};
 
   // Table Print & Import States
   const [showPrintModal, setShowPrintModal] = useState<boolean>(false);
@@ -560,7 +601,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to open the browser print dialog.';
       setPrintValidationError(message);
-      window.alert(message);
+      alertError(message);
     }
   };
 
@@ -638,25 +679,13 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
     }
   }, []);
 
-  // Reset pagination when filters change
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [
-    customColumnFilters,
-    searchTerm,
-    searchScope,
-    selectedBarangay,
-    swineTypeFilter,
-    farmScaleFilter,
-    asfZoneFilter,
-    statusFilter,
-    biosecurityFilter,
-    readyFilter,
-    ageFilter,
-    registeredFrom,
-    registeredTo,
-    showArchived,
-  ]);
+  const filterSignature=JSON.stringify([customColumnFilters,searchTerm,searchScope,selectedBarangay,swineTypeFilter,farmScaleFilter,asfZoneFilter,statusFilter,biosecurityFilter,readyFilter,ageFilter,registeredFrom,registeredTo,showArchived]);
+  const previousFilters=useRef({signature:filterSignature,navigation:preferenceNavigationVersion()});
+  useEffect(()=>{
+    const previous=previousFilters.current;const navigation=preferenceNavigationVersion();
+    previousFilters.current={signature:filterSignature,navigation};
+    if(previous.signature!==filterSignature&&previous.navigation===navigation)setCurrentPage(1);
+  },[filterSignature]);
 
   // Active Fields from Schema
   const activeFields: ActiveFieldItem[] = useMemo(() => {
@@ -690,7 +719,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
         setReportRightLogo(asset.fileUrl);
       }
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Unable to upload report logo to Supabase Storage.');
+      alertError(error instanceof Error ? error.message : 'Unable to upload report logo to Supabase Storage.');
     }
   };
 
@@ -1239,6 +1268,12 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
     else setArchiveConfirmRecord(record);
   };
 
+  const canAddSwine = (record: SwineRecord) => Boolean(currentUser && record.farmerId && !record.isArchived &&
+    (currentUser.role === 'super_admin' ||
+      (currentUser.role === 'admin' && !currentUser.assignedBarangay?.trim()) ||
+      ((currentUser.role === 'admin' || currentUser.role === 'focal') &&
+        currentUser.assignedBarangay?.trim().toLowerCase() === record.barangay.trim().toLowerCase())));
+
   const getRecordActionOptions = (
     record: SwineRecord,
     farmerKey: string
@@ -1255,6 +1290,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
     : [
         { action: 'view', label: 'View Details' },
         ...(farmerKey ? [{ action: 'farmer' as const, label: 'View Farmer’s Swine' }] : []),
+        ...(canAddSwine(record) ? [{ action: 'add-swine' as const, label: 'Add Swine' }] : []),
         ...(currentRole !== 'agent' ? [{ action: 'edit' as const, label: 'Edit Record' }] : []),
         ...(onViewOnMap ? [{ action: 'map' as const, label: 'View on GIS Map' }] : []),
         { action: 'print', label: 'Print Record' },
@@ -1274,7 +1310,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
     swine: SwineRecord,
     farmerKey: string
   ) => {
-    if (action === 'view') setViewingRecord(swine);
+    if (action === 'view') openRecord(swine);
     else if (action === 'farmer') {
       const nextExpandedKey = expandedFarmerKey === farmerKey ? null : farmerKey;
       setExpandedFarmerKey(nextExpandedKey);
@@ -1285,6 +1321,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
         });
       }
     }
+    else if (action === 'add-swine' && canAddSwine(swine)) setAddSwineSource(swine);
     else if (action === 'map' && onViewOnMap) onViewOnMap(swine);
     else if (action === 'print') setPrintSingleRecord(swine);
     else if (action === 'pdf') requestRecordPdfDownload(swine);
@@ -1447,6 +1484,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
     link.href = url;
     link.download = `DA_Hinunangan_Swine_Records_${new Date().toISOString().split('T')[0]}.csv`;
     link.click();
+    logExportEvent('swine_records', 'csv', rows.length);
     URL.revokeObjectURL(url);
   };
 
@@ -1543,6 +1581,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
     const link = document.createElement('a');
     link.href = url;
     link.download = `DA_Hinunangan_Swine_Records_${escapeHtml(new Date().toISOString().split('T')[0])}.doc`;
+    logExportEvent('swine_records', 'doc', sortedRecords.length);
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -1617,6 +1656,18 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
 
   return (
     <div className="swine-records-page mx-auto max-w-7xl space-y-6 px-3 py-6 sm:px-4">
+      {addSwineSource && currentUser && canAddSwine(addSwineSource) && (
+        <AddFarmerSwineModal source={addSwineSource} barangays={barangays} user={currentUser}
+          onClose={() => setAddSwineSource(null)}
+          onSaved={(count, pending) => {
+            setAddSwineSource(null);
+            setRecordActionNotice({
+              message: pending ? `${count} swine · Pending Sync` : `${count} swine saved to the registry.`,
+              success: true,
+            });
+            if (!pending) void handleFetchFromDatabase(true);
+          }} />
+      )}
       {/* Top Header & Actions */}
       <div className="flex flex-wrap items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-stone-200 shadow-xs">
         <div>
@@ -2602,7 +2653,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
               <div className="mt-2 flex justify-end border-t border-stone-100 pt-2">
                 <button
                   type="button"
-                  onClick={() => setViewingRecord(swine)}
+                  onClick={() => openRecord(swine)}
                   className="inline-flex min-h-11 items-center justify-center rounded-lg px-3 text-sm font-bold text-emerald-800 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-emerald-700"
                 ><InterfaceText source="View Details" /></button>
               </div>
@@ -2872,7 +2923,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                 ))}
 
                 {/* Column 13: Sticky Actions */}
-                <th className="sticky right-0 z-30 min-w-[320px] border-l border-stone-200 bg-stone-100 px-4 py-3.5 text-right shadow-2xs">
+                <th scope="col" className={`${actionsColumnClass} z-30 bg-stone-100 py-3.5`}>
                   {t('records_th_actions', 'Actions')}
                 </th>
               </tr>
@@ -3059,12 +3110,12 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                             Reg: {new Date(swine.registeredAt).toLocaleDateString()}
                           </span>
                           {swine.isSynced === false ? (
-                            <span className="inline-flex items-center gap-1 text-[9px] font-bold text-amber-800 bg-amber-100 px-1.5 py-0.2 rounded-full mt-0.5 border border-amber-300">
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-100 px-1.5 py-0.2 rounded-full mt-0.5 border border-amber-300">
                               <span className="w-1.5 h-1.5 rounded-full bg-amber-600 animate-pulse"></span>
                               {t('sync_badge_pending', 'Pending Sync')}
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-emerald-800 bg-emerald-50 px-1.5 py-0.2 rounded-full mt-0.5 border border-emerald-200">
+                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-800 bg-emerald-50 px-1.5 py-0.2 rounded-full mt-0.5 border border-emerald-200">
                               <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600" />
                               {t('sync_badge_synced', 'Synced')}
                             </span>
@@ -3126,7 +3177,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                       )}
                           {farmerKey && (
                             <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                              <span className="rounded-full bg-stone-100 px-1.5 py-0.5 text-[9px] font-semibold text-stone-600">
+                              <span className="rounded-full bg-stone-100 px-1.5 py-0.5 text-[10px] font-semibold text-stone-600">
                                 {farmerSwineCount}<InterfaceText source="swine" /></span>
                             </div>
                           )}
@@ -3266,7 +3317,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                     })}
 
                     {/* Column 13: Actions */}
-                    <td className={`sticky right-0 z-20 min-w-[132px] border-l border-stone-200 px-3 py-3 text-right shadow-2xs ${
+                    <td className={`${actionsColumnClass} z-20 py-3 ${
                       isSelected ? 'bg-amber-50 group-hover:bg-amber-100' : 'bg-white group-hover:bg-emerald-50'
                     }`}>
                       <RecordActionMenu
@@ -3354,7 +3405,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
       </div>
 
       {/* ===================== VIEW DETAILS MODAL ===================== */}
-      {viewingRecord && (
+      {viewingRecord && createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-2 sm:p-4">
           <div
             role="dialog"
@@ -3393,7 +3444,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
               <button
                 ref={viewingRecordCloseRef}
                 type="button"
-                onClick={() => setViewingRecord(null)}
+                onClick={() => closeRecord()}
                 aria-label="Close record details"
                 className="text-white/70 hover:text-white p-2 rounded-xl hover:bg-white/10 transition cursor-pointer"
               >
@@ -3590,7 +3641,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                     type="button"
                     onClick={() => {
                       const rec = viewingRecord;
-                      setViewingRecord(null);
+                      closeRecord();
                       onViewOnMap(rec);
                     }}
                     className="px-3 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold flex items-center gap-1.5 transition cursor-pointer text-xs shadow-2xs"
@@ -3603,7 +3654,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                   type="button"
                   onClick={() => {
                     const rec = viewingRecord;
-                    setViewingRecord(null);
+                    closeRecord();
                     setPrintSingleRecord(rec);
                   }}
                   className="px-3 py-1.5 rounded-xl bg-stone-200 hover:bg-stone-300 text-stone-800 font-bold flex items-center gap-1.5 transition cursor-pointer text-xs"
@@ -3616,7 +3667,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                   disabled={isDownloadingRecordPdf}
                   onClick={() => {
                     const record = viewingRecord;
-                    setViewingRecord(null);
+                    closeRecord();
                     requestRecordPdfDownload(record);
                   }}
                   className="px-3 py-1.5 rounded-xl border border-emerald-700 bg-white text-emerald-800 font-bold flex items-center gap-1.5 transition cursor-pointer text-xs disabled:opacity-50"
@@ -3629,7 +3680,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                     type="button"
                     onClick={() => {
                       const rec = viewingRecord;
-                      setViewingRecord(null);
+                      closeRecord();
                       onEditSwine(rec);
                     }}
                     className="px-3 py-1.5 rounded-xl bg-stone-200 hover:bg-stone-300 text-stone-800 font-bold flex items-center gap-1.5 transition cursor-pointer text-xs"
@@ -3642,7 +3693,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                   type="button"
                   onClick={() => {
                     const rec = viewingRecord;
-                    setViewingRecord(null);
+                    closeRecord();
                     onIssueCertificate(rec);
                   }}
                   className="px-4 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer text-xs"
@@ -3653,7 +3704,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
             </div>
           </div>
         </div>
-      )}
+      , document.body)}
 
       {archiveConfirmRecord && (
         <div role="dialog" aria-modal="true" aria-labelledby="archive-record-title" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
@@ -4313,7 +4364,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
 
               {/* Report Table */}
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse border border-stone-300 text-[9.5px]">
+                <table className="w-full text-left border-collapse border border-stone-300 text-[10px]">
                   <thead className="bg-stone-100 font-bold text-stone-800 border-b border-stone-300">
                     <tr>
                       <th className="p-1.5 border border-stone-300 text-center w-8">#</th>

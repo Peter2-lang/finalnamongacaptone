@@ -1,3 +1,4 @@
+import { alertError } from '../../utils/toast';
 import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
 import React, { useState } from 'react';
@@ -81,7 +82,7 @@ export const MessagingCenter: React.FC<MessagingCenterProps> = ({
     e.preventDefault();
     if (sending || !currentUser) return;
     if (!subject.trim() || !body.trim()) {
-      alert('Please fill out both subject and message content.');
+      alertError('Please fill out both subject and message content.');
       return;
     }
 
