@@ -117,6 +117,12 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           manualChunks(id) {
+            // Keep Vite's tiny shared runtime helpers in their own chunk. Otherwise Rollup can place
+            // them inside a heavy vendor chunk (it landed in vendor-pdf, ~590 KB), forcing every
+            // page load to download jsPDF/html2canvas just to get the dynamic-import helper.
+            if (id.includes('vite/preload-helper') || id.includes('commonjsHelpers') || id.includes('vite/modulepreload-polyfill')) {
+              return 'vendor-runtime';
+            }
             if (id.includes('node_modules')) {
               if (id.includes('react/') || id.includes('react-dom/')) {
                 return 'vendor-react';

@@ -111,7 +111,7 @@ test('assistant APIs use verified roles, read scoped live counts and handle fail
 
  test('public registry endpoint exposes only read-only aggregates without authentication',async()=>{
  const response=await fetch(base+'/api/public/registry-summary');
- assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
+ assert.equal(response.status,200);assert.match(response.headers.get('cache-control')||'',/^public, max-age=\d+, s-maxage=\d+/);
  assert.deepEqual(await response.json(),{coveredBarangays:0,registeredFarmers:0,activeSwine:0,readyToSell:0,assessedBarangays:0,compliancePercent:null,barangays:[]});
  const directory=await fetch(base+'/api/barangays');assert.equal(directory.status,200);assert.deepEqual(await directory.json(),{success:true,count:0,data:[]});
  const denied=await fetch(base+'/api/public/registry-summary',{method:'POST'});assert.equal(denied.status,401);
@@ -119,7 +119,7 @@ test('assistant APIs use verified roles, read scoped live counts and handle fail
 
 test('public database failures are 503, never fabricated zero counts or private diagnostics',async()=>{
  publicDatabaseError=true;
- try { const response=await fetch(base+'/api/public/registry-summary');assert.equal(response.status,503);const body=await response.json();assert.equal(body.activeSwine,undefined);assert.equal(JSON.stringify(body).includes('private connection'),false); }
+ try { const response=await fetch(base+'/api/public/registry-summary');assert.equal(response.status,503);assert.equal(response.headers.get('cache-control'),'no-store');const body=await response.json();assert.equal(body.activeSwine,undefined);assert.equal(JSON.stringify(body).includes('private connection'),false); }
  finally {publicDatabaseError=false;}
 });
 

@@ -80,7 +80,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     };
 
     loadLiveConfig();
-    const cmsTimer = window.setInterval(loadLiveConfig, 30000);
+    const cmsTimer = window.setInterval(() => { if (document.visibilityState === 'visible') loadLiveConfig(); }, 60000);
     window.addEventListener('focus', loadLiveConfig);
     window.addEventListener('da_landing_cms_updated', handleUpdate);
     return () => { clearInterval(cmsTimer); window.removeEventListener('focus', loadLiveConfig); window.removeEventListener('da_landing_cms_updated', handleUpdate); };
@@ -154,7 +154,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     let disposed = false;
     const refresh = async () => {
       try {
-        const response = await fetch('/api/public/registry-summary', { cache: 'no-store' });
+        const response = await fetch('/api/public/registry-summary');
         if (!response.ok) throw new Error('Registry unavailable');
         const body = await response.json();
         if (!Array.isArray(body.barangays) || !['coveredBarangays', 'registeredFarmers', 'activeSwine', 'readyToSell', 'assessedBarangays'].every(key => Number.isSafeInteger(body[key]) && body[key] >= 0)) throw new Error('Invalid public registry response');
@@ -163,7 +163,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       } catch { if (!disposed) { setRegistry(null); setRegistryError(true); } }
     };
     refresh();
-    const timer = window.setInterval(refresh, 30000);
+    // Refresh once a minute, and only while the page is visible.
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 60000);
     window.addEventListener('focus', refresh);
     return () => { disposed = true; clearInterval(timer); window.removeEventListener('focus', refresh); };
   }, []);

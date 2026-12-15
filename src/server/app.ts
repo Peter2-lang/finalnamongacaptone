@@ -233,7 +233,32 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
     }
   });
 
+  // Every open client polls health, and each check opens a DB connection and calls Supabase Auth.
+  // Healthy results are shared for a short window (per serverless instance) and concurrent checks
+  // are de-duplicated; unhealthy results are never cached so recovery is reported immediately.
+  const healthCacheMs = Math.max(0, Number(process.env.HEALTH_CACHE_MS ?? 15000) || 0);
+  let healthCache: { at: number; status: number; body: Record<string, unknown> } | null = null;
+  let healthInFlight: Promise<{ status: number; body: Record<string, unknown> }> | null = null;
   app.get(['/health', '/api/health'], async (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (healthCache && Date.now() - healthCache.at < healthCacheMs) {
+      return res.status(healthCache.status).json({ ...healthCache.body, cached: true });
+    }
+    if (healthInFlight && healthCacheMs > 0) {
+      const shared = await healthInFlight;
+      return res.status(shared.status).json(shared.body);
+    }
+    healthInFlight = computeHealth();
+    try {
+      const result = await healthInFlight;
+      healthCache = result.status === 200 && healthCacheMs > 0 ? { at: Date.now(), ...result } : null;
+      return res.status(result.status).json(result.body);
+    } finally {
+      healthInFlight = null;
+    }
+  });
+
+  async function computeHealth(): Promise<{ status: number; body: Record<string, unknown> }> {
     let dbStatus = 'disconnected';
     let schemaStatus: 'not_checked' | 'ready' | 'not_ready' | 'error' = 'not_checked';
     let configurationError = getSupabaseProjectConfigurationError();
@@ -313,8 +338,7 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
       tlsReason: databaseTlsReason, connection: getDatabaseConnectionInfo(),
       schema: schemaFailure,
     });
-    res.set('Cache-Control', 'no-store');
-    res.status(healthy ? 200 : 503).json({
+    return { status: healthy ? 200 : 503, body: {
       status: healthy ? 'healthy' : 'unhealthy',
       service: 'hinunangan-swine-registry',
       database: dbStatus,
@@ -327,8 +351,8 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
       ...(databaseTlsReason ? { database_tls_reason: databaseTlsReason } : {}),
       ...(schemaFailure ? { schema_error: { table: schemaFailure.table, ...(schemaFailure.column ? { column: schemaFailure.column } : {}) } } : {}),
       timestamp: new Date().toISOString(),
-    });
-  });
+    } };
+  }
 
   app.get('/api/connectivity', async (req, res) => {
     if (!(req as any).authenticatedUser?.userId) {
@@ -2877,10 +2901,12 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
     }
   });
 
+  // Public aggregate counts only (no personal data). Every landing-page visitor polls this, so let
+  // the CDN serve it for 30 s and revalidate in the background instead of re-running the SQL each time.
   app.get('/api/public/registry-summary', async (_req, res) => {
-    res.set('Cache-Control', 'no-store');
+    res.set('Cache-Control', 'public, max-age=15, s-maxage=30, stale-while-revalidate=60');
     try { return res.json(await loadPublicRegistrySummary()); }
-    catch { return res.status(503).json({ success: false, error: 'Public registry data temporarily unavailable.' }); }
+    catch { res.set('Cache-Control', 'no-store'); return res.status(503).json({ success: false, error: 'Public registry data temporarily unavailable.' }); }
   });
 
   app.get('/api/landing-config', async (_req, res) => {

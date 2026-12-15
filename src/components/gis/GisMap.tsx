@@ -5,7 +5,7 @@ import 'leaflet/dist/leaflet.css';
 import {escapeHtml} from '../../utils/exportEncoding';
 import { MapNavigationControls } from './MapNavigationControls';
 import { useApiSettings } from '../../services/apiSettings.ts';
-import React, { Component, useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import React, { Component, Suspense, lazy, useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import {
   MapPin,
   Layers,
@@ -60,7 +60,8 @@ import {
 } from '../../utils/gisCalculations';
 import { HeatmapClassificationFilters } from './HeatmapClassificationFilters';
 import { calculateSwineAge } from '../../utils/swineRegistryLogic';
-import { GoogleGisMap } from './GoogleGisMap';
+// Google Maps is only loaded when a user switches engines, so the default Leaflet map stays light.
+const GoogleGisMap = lazy(() => import('./GoogleGisMap').then(module => ({ default: module.GoogleGisMap })));
 
 // Custom 3D Swine Marker Icon with 🐖
 const createSwineMarkerIcon = (isReadyToSell: boolean, tagId: string = '') => {
@@ -1537,7 +1538,9 @@ export const GisMap: React.FC<GisMapProps> = props => {
     </div>}
     {engine === 'google' ? (
       <GoogleMapErrorBoundary onFallback={() => setEngine('leaflet')}>
-        <GoogleGisMap {...props} onSwitchToLeaflet={() => setEngine('leaflet')} />
+        <Suspense fallback={<div role="status" className="flex h-full min-h-[500px] items-center justify-center text-sm text-stone-500">Loading Google Maps…</div>}>
+          <GoogleGisMap {...props} onSwitchToLeaflet={() => setEngine('leaflet')} />
+        </Suspense>
       </GoogleMapErrorBoundary>
     ) : <LeafletGisMap {...props} onSwitchToGoogle={() => setEngine('google')} />}
   </div>;

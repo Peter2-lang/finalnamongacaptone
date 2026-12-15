@@ -101,7 +101,10 @@ export class OfflineSyncEngine {
     });
 
     // Periodic connectivity & sync loop (every 25 seconds)
+    // Skipped while the tab is hidden: background tabs should not keep waking the server.
+    // Returning to the tab triggers an immediate check (visibilitychange above).
     this.healthIntervalId = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       if (Date.now() >= this.nextHealthCheckAt) this.checkConnectivityAndAutoSync('interval_heartbeat');
     }, 25000);
 
