@@ -59,6 +59,7 @@ import {
   BarangayGisMetrics,
 } from '../../utils/gisCalculations';
 import { HeatmapClassificationFilters } from './HeatmapClassificationFilters';
+import { GisPrintButton } from '../print/GisPrintButton';
 import { calculateSwineAge } from '../../utils/swineRegistryLogic';
 // Google Maps is only loaded when a user switches engines, so the default Leaflet map stays light.
 const GoogleGisMap = lazy(() => import('./GoogleGisMap').then(module => ({ default: module.GoogleGisMap })));
@@ -933,7 +934,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
   }, [searchTerm, authorizedBarangayName, filteredSwineRecords, swineList]);
 
   return (
-    <div className="relative w-full h-[min(66dvh,720px)] min-h-[320px] overflow-hidden rounded-2xl border border-stone-200 bg-stone-900 shadow-xl select-none md:h-[min(76dvh,900px)] 2xl:h-[min(82dvh,1100px)]">
+    <div data-gis-print-container className="relative w-full h-[min(66dvh,720px)] min-h-[320px] overflow-hidden rounded-2xl border border-stone-200 bg-stone-900 shadow-xl select-none md:h-[min(76dvh,900px)] 2xl:h-[min(82dvh,1100px)]">
       {/* Top Warning Banner for Access Control */}
       {accessWarning && (
         <div className="absolute top-4 left-1/2 transform -translate-x-1/2 z-50 bg-rose-600/95 text-white px-5 py-2.5 rounded-xl shadow-2xl flex items-center gap-3 backdrop-blur-md border border-rose-300 animate-bounce text-sm font-semibold">
@@ -968,7 +969,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
       </div>
 
       {/* Top Right Controls & Search */}
-      <div className="absolute top-12 2xl:top-3 right-3 z-30 flex max-w-[calc(100%-1.5rem)] flex-wrap justify-end items-center gap-2">
+      <div data-gis-print-controls className="absolute top-12 2xl:top-3 right-3 z-30 flex max-w-[calc(100%-1.5rem)] flex-wrap justify-end items-center gap-2">
         {/* Search Bar */}
         <div className="relative">
           <div className="flex items-center bg-stone-900/90 border border-stone-700 rounded-xl px-2.5 py-1.5 shadow-md backdrop-blur-md text-xs text-white">
@@ -1085,6 +1086,13 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
             Terrain
           </button>
         </div>
+
+        {!isLocationPicker && (
+          <GisPrintButton
+            records={filteredSwineRecords}
+            scopeLabel={isFocal && authorizedBarangayName ? `Barangay ${authorizedBarangayName}` : 'All Hinunangan barangays'}
+          />
+        )}
 
         {/* Switch to Google Map Button */}
         {onSwitchToGoogle && (
@@ -1292,10 +1300,10 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
 
       {/* Manual Pin Mode Active Banner */}
       {isManualPinMode && (
-        <div className="absolute top-16 left-1/2 transform -translate-x-1/2 z-30 bg-emerald-950/95 border border-emerald-500 text-white px-4 py-2 rounded-2xl shadow-2xl backdrop-blur-md text-xs flex items-center gap-2 animate-bounce">
+        <div role="status" className="pointer-events-none absolute top-28 2xl:top-16 left-1/2 transform -translate-x-1/2 z-30 w-max max-w-[calc(100%-7rem)] bg-emerald-950/95 border border-emerald-500 text-white px-4 py-2 rounded-2xl shadow-2xl backdrop-blur-md text-xs flex items-center gap-2">
           <MapPin className="w-4 h-4 text-emerald-300" />
           <span><strong>Manual Pin Mode Active:</strong> Click anywhere on the map to drop a custom GPS coordinate pin for swine registration.</span>
-          <button onClick={() => setIsManualPinMode(false)} className="ml-2 text-emerald-300 hover:text-white font-bold cursor-pointer">×</button>
+          <button type="button" aria-label="Exit manual pin mode" onClick={() => setIsManualPinMode(false)} className="pointer-events-auto ml-2 text-emerald-300 hover:text-white font-bold cursor-pointer">×</button>
         </div>
       )}
 

@@ -449,6 +449,8 @@ body {
     page: biosecurity-certificate;
   }
 
+  body[data-print-target="barangay-directory"] [data-print-document="barangay-directory"] { display: block !important; }
+
   body[data-print-target="takeoff-record"] [data-print-document="takeoff-record"] {
     page: takeoff-record;
   }

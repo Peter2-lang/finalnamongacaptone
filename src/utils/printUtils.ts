@@ -1,4 +1,9 @@
-export function printDocument(target: string): void {
+/**
+ * Prints only the element marked data-print-document="<target>".
+ * pageSize (e.g. "A4 landscape") sets the paper for this print job only; named @page rules
+ * do not apply to the absolutely positioned print document, so this is injected instead.
+ */
+export function printDocument(target: string, pageSize?: string): void {
   if (typeof window === 'undefined' || typeof window.print !== 'function') {
     throw new Error('Printing is not available in this browser.');
   }
@@ -28,14 +33,23 @@ export function printDocument(target: string): void {
     }
   };
 
+  let pageStyle: HTMLStyleElement | null = null;
+  if (pageSize && /^[A-Za-z0-9 .]+$/.test(pageSize)) {
+    pageStyle = document.createElement('style');
+    pageStyle.dataset.printPageSize = target;
+    pageStyle.textContent = `@media print { @page { size: ${pageSize}; margin: 10mm; } }`;
+    document.head.append(pageStyle);
+  }
+  const restoreAll = () => { pageStyle?.remove(); restoreTarget(); };
+
   document.body.dataset.printTarget = target;
-  window.addEventListener('afterprint', restoreTarget, { once: true });
+  window.addEventListener('afterprint', restoreAll, { once: true });
 
   try {
     window.print();
   } catch (error) {
-    window.removeEventListener('afterprint', restoreTarget);
-    restoreTarget();
+    window.removeEventListener('afterprint', restoreAll);
+    restoreAll();
     throw error;
   }
 }

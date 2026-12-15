@@ -1,7 +1,10 @@
 import {usePagePreference,text,choice} from '../../hooks/usePagePreference';
 import { InterfaceText } from '../../i18n/interfaceText';
 import { farmerIdentity } from '../../utils/farmerIdentity.ts';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { biosecurityApi } from '../../services/api';
+import { printDocument } from '../../utils/printUtils';
+import type { BarangayBiosecurityAudit } from '../../types';
 import { SwineFarmRegistrationModal } from './SwineFarmRegistrationModal';
 import {
   ResponsiveContainer,
@@ -48,6 +51,7 @@ import {
   Activity,
   SlidersHorizontal,
   AlertTriangle,
+  Printer,
 } from 'lucide-react';
 import { Barangay, SwineRecord, UserAccount, UserRole } from '../../types';
 import { getBarangayASFZone, shouldShowASFWarning } from '../../utils/swineRegistryLogic';
@@ -76,6 +80,27 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const preferenceOwner=`${currentUser?.id||'guest'}:${currentRole}:${currentUser?.assignedBarangay||''}`;
   const [isFarmRegModalOpen, setIsFarmRegModalOpen] = useState<boolean>(false);
   const [selectedBgFilter,setSelectedBgFilter]=usePagePreference(preferenceOwner,'dashboard','barangay',currentRole==='focal'&&currentUser?.assignedBarangay?currentUser.assignedBarangay:'all',currentRole==='focal'?choice([currentUser?.assignedBarangay||'all']):text);
+
+  const showsTopBarangays = currentRole === 'admin' || currentRole === 'super_admin';
+  // Biosecurity indicators come from the latest approved audit of the user's barangay; nothing is estimated.
+  const [latestAudit, setLatestAudit] = useState<BarangayBiosecurityAudit | null>(null);
+  const [auditState, setAuditState] = useState<'loading' | 'ready' | 'error'>('loading');
+  useEffect(() => {
+    if (showsTopBarangays) return;
+    let active = true;
+    const barangay = (currentUser?.assignedBarangay || '').trim().toLowerCase();
+    biosecurityApi.getAudits()
+      .then(audits => {
+        if (!active) return;
+        const own = (Array.isArray(audits) ? audits : [])
+          .filter(audit => audit.reviewStatus !== 'draft' && (!barangay || audit.barangay?.trim().toLowerCase() === barangay))
+          .sort((a, b) => String(b.auditDate || b.updatedAt).localeCompare(String(a.auditDate || a.updatedAt)));
+        setLatestAudit(own[0] || null);
+        setAuditState('ready');
+      })
+      .catch(() => { if (active) setAuditState('error'); });
+    return () => { active = false; };
+  }, [showsTopBarangays, currentUser?.assignedBarangay]);
 
   const committedList = swineList.filter(s => s.isSynced === true || s.pendingArchiveSync === true);
   const pendingCount = swineList.filter(s=>s.isSynced === false).length;
@@ -274,7 +299,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const currentTotalValue = currentChartData.reduce((sum, item) => sum + item.value, 0);
 
   return (
-    <div className="dashboard-page max-w-7xl mx-auto py-6 px-4 sm:px-8 space-y-6">
+    <div data-print-document="dashboard-summary" className="dashboard-page max-w-7xl mx-auto py-6 px-4 sm:px-8 space-y-6">
+      <div className="hidden print:block border-b border-black pb-2 text-black">
+        <p className="text-sm font-bold">Department of Agriculture — Municipal Agriculture Office, Hinunangan, Southern Leyte</p>
+        <p className="text-xs">Swine Registry Dashboard Summary • Scope: {selectedBgFilter === 'all' ? 'All barangays' : `Barangay ${selectedBgFilter}`} • Printed {new Date().toLocaleString()} by {currentUser?.name || currentUser?.username || 'user'}</p>
+      </div>
       {pendingCount>0 && <p role="status" className="text-sm text-amber-800">{pendingCount} pending local record(s) excluded from cloud statistics.</p>}
       {/* Executive Page Header with Integrated Scope Filter & Quick Actions */}
       <div className="dashboard-heading flex flex-col xl:flex-row xl:items-center justify-between gap-6 pb-1">
@@ -304,7 +333,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         {/* Action Toolbar & Scope Filter */}
         <div className="flex items-center gap-2.5 flex-wrap">
-          {currentRole === 'admin' && (
+          <button
+            type="button"
+            onClick={() => { try { printDocument('dashboard-summary', 'A4 landscape'); } catch (error) { alert(error instanceof Error ? error.message : 'Printing is not available.'); } }}
+            className="flex items-center gap-1.5 bg-white px-3 py-2 rounded-xl border border-slate-200/90 shadow-2xs text-xs font-bold text-slate-700 hover:bg-slate-50"
+            title="Print this dashboard summary"
+          >
+            <Printer className="w-3.5 h-3.5" /> Print Summary
+          </button>
+          {showsTopBarangays && (
             <div className="flex items-center bg-white px-3 py-2 rounded-xl border border-slate-200/90 shadow-2xs text-xs">
               <Filter className="w-3.5 h-3.5 text-emerald-700 mr-2 shrink-0" />
               <span className="font-bold text-slate-600 mr-2 shrink-0">{t('records_filter_barangay', 'Barangay')}:</span>
@@ -969,10 +1006,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="flex items-center justify-between border-b pb-3 border-stone-100">
             <div>
               <h3 className="font-bold text-stone-900 text-sm">
-                {currentRole === 'admin' ? 'Top Swine Producing Barangays' : 'Biosecurity Compliance Radar'}
+                {showsTopBarangays ? 'Top Swine Producing Barangays' : 'Biosecurity Compliance Radar'}
               </h3>
               <p className="text-[11px] text-stone-500">
-                {currentRole === 'admin' ? 'Leading Hinunangan hog raising areas' : 'ASF standard adherence in jurisdiction'}
+                {showsTopBarangays ? 'Leading Hinunangan hog raising areas' : latestAudit ? `Latest approved audit: ${latestAudit.auditDate} by ${latestAudit.auditorName}` : 'Based on approved barangay biosecurity audits'}
               </p>
             </div>
             <button
@@ -984,7 +1021,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </button>
           </div>
 
-          {currentRole === 'admin' ? (
+          {showsTopBarangays ? (
             <div className="space-y-3 text-xs">
               {sortedBarangays.map((item, idx) => {
                 const maxCount = sortedBarangays[0]?.count || 1;
@@ -1008,28 +1045,33 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 );
               })}
             </div>
+          ) : auditState === 'loading' ? (
+            <p role="status" className="text-xs text-stone-500">Loading biosecurity audits…</p>
+          ) : auditState === 'error' ? (
+            <p role="alert" className="text-xs text-rose-700">Biosecurity audits could not be loaded. Open Barangay Biosecurity to retry.</p>
+          ) : !latestAudit ? (
+            <div className="rounded-xl border border-dashed border-stone-300 p-4 text-xs text-stone-600">
+              <p className="font-semibold text-stone-800">No approved biosecurity audit yet</p>
+              <p className="mt-1">Compliance indicators appear here after an audit for your barangay is recorded and approved.</p>
+              <button type="button" onClick={() => onNavigateTab('biosecurity')} className="mt-3 rounded-lg bg-emerald-700 px-3 py-1.5 font-semibold text-white hover:bg-emerald-600">Open Barangay Biosecurity</button>
+            </div>
           ) : (
             <div className="grid grid-cols-2 gap-3 text-xs">
-              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
-                <span className="text-[11px] text-emerald-800 font-bold block">No Swill Feeding</span>
-                <span className="text-lg font-black text-emerald-950 mt-1 block">100% Passed</span>
-                <p className="text-[10px] text-emerald-700 mt-0.5">0 reported swill violations</p>
-              </div>
-              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
-                <span className="text-[11px] text-emerald-800 font-bold block">Disinfectant Footbaths</span>
-                <span className="text-lg font-black text-emerald-950 mt-1 block">94% Compliant</span>
-                <p className="text-[10px] text-emerald-700 mt-0.5">Maintained at pen gates</p>
-              </div>
-              <div className="p-3 rounded-xl bg-blue-50 border border-blue-200">
-                <span className="text-[11px] text-blue-800 font-bold block">Enclosed Pens</span>
-                <span className="text-lg font-black text-blue-950 mt-1 block">98% Fenced</span>
-                <p className="text-[10px] text-blue-700 mt-0.5">Isolated from wild boars</p>
-              </div>
-              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
-                <span className="text-[11px] text-amber-800 font-bold block">Veterinary Inspection</span>
-                <span className="text-lg font-black text-amber-950 mt-1 block">Active Routine</span>
-                <p className="text-[10px] text-amber-700 mt-0.5">Regular MAO Hinunangan visits</p>
-              </div>
+              {([
+                ['Overall compliance score', `${latestAudit.complianceScore}%`, latestAudit.status === 'compliant' ? 'Compliant' : latestAudit.status === 'warning' ? 'Needs attention' : 'Critical'],
+                ['Swill feeding ban', latestAudit.swillFeedingBanEnforced ? 'Enforced' : 'Not enforced', 'From latest audit'],
+                ['Disinfectant footbaths', latestAudit.footbathsOperational ? 'Operational' : 'Not operational', 'From latest audit'],
+                ['Perimeter fencing', latestAudit.perimeterFencingAudit ? 'Passed' : 'Failed', 'From latest audit'],
+              ] as const).map(([label, value, note], index) => {
+                const good = index === 0 ? latestAudit.status === 'compliant' : value === 'Enforced' || value === 'Operational' || value === 'Passed';
+                return (
+                  <div key={label} className={`p-3 rounded-xl border ${good ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'}`}>
+                    <span className={`text-[11px] font-bold block ${good ? 'text-emerald-800' : 'text-amber-800'}`}>{label}</span>
+                    <span className={`text-lg font-black mt-1 block ${good ? 'text-emerald-950' : 'text-amber-950'}`}>{value}</span>
+                    <p className={`text-[10px] mt-0.5 ${good ? 'text-emerald-700' : 'text-amber-700'}`}>{note}</p>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

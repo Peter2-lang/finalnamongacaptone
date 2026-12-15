@@ -21,7 +21,9 @@ import {
   Trash2,
   ChevronRight,
   Sparkles,
+  Download,
 } from 'lucide-react';
+import { downloadCsv } from '../../utils/exportEncoding';
 import { Barangay, SwineRecord, SwineTakeoffRecord, UserAccount } from '../../types';
 import { storageService } from '../../services/storageService';
 import { printDocument } from '../../utils/printUtils';
@@ -72,10 +74,10 @@ export const SwineTakeoffManager: React.FC<SwineTakeoffManagerProps> = ({
         scheduledDate: new Date().toISOString().split('T')[0],
         scheduledTime: '05:30 AM',
         status: 'scheduled',
-        vehicleDisinfected: true,
-        asfZoneCleared: true,
-        earTagVerified: true,
-        gatePassNo: `GP-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
+        vehicleDisinfected: false,
+        asfZoneCleared: false,
+        earTagVerified: false,
+        gatePassNo: `GP-${new Date().getFullYear()}-${Date.now().toString(36).toUpperCase()}`,
         inspectedBy: currentUser?.name || 'Municipal Livestock Inspector',
       };
     }
@@ -84,10 +86,10 @@ export const SwineTakeoffManager: React.FC<SwineTakeoffManagerProps> = ({
       scheduledDate: new Date().toISOString().split('T')[0],
       scheduledTime: '05:30 AM',
       status: 'scheduled',
-      vehicleDisinfected: true,
-      asfZoneCleared: true,
-      earTagVerified: true,
-      gatePassNo: `GP-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
+      vehicleDisinfected: false,
+      asfZoneCleared: false,
+      earTagVerified: false,
+      gatePassNo: `GP-${new Date().getFullYear()}-${Date.now().toString(36).toUpperCase()}`,
       inspectedBy: currentUser?.name || 'Municipal Livestock Inspector',
     };
   });
@@ -117,31 +119,46 @@ export const SwineTakeoffManager: React.FC<SwineTakeoffManagerProps> = ({
       alert('Please select a registered market-ready swine.');
       return;
     }
+    // Never save invented placeholder values (farmer, buyer, weight…) into an official dispatch record.
+    const missing = [
+      ['farmer name', scheduleForm.farmerName], ['barangay', scheduleForm.barangay], ['weight (kg)', scheduleForm.weightKg],
+      ['buyer name', scheduleForm.buyerName], ['destination', scheduleForm.destination], ['scheduled date', scheduleForm.scheduledDate],
+    ].filter(([, value]) => value === undefined || value === null || String(value).trim() === '' || (typeof value === 'number' && !(value > 0)));
+    if (missing.length) {
+      alert(`Please complete: ${missing.map(([label]) => label).join(', ')}.`);
+      return;
+    }
+    if (scheduleForm.status === 'cleared' || scheduleForm.status === 'in_transit' || scheduleForm.status === 'completed') {
+      if (!scheduleForm.vehicleDisinfected || !scheduleForm.asfZoneCleared || !scheduleForm.earTagVerified) {
+        alert('Before marking a take-off as cleared, in transit or completed, confirm vehicle disinfection, ASF zone clearance and ear-tag verification.');
+        return;
+      }
+    }
 
     const newRecord: SwineTakeoffRecord = {
       id: scheduleForm.id || `tk-${Date.now()}`,
       swineId: scheduleForm.swineId,
       earTagNo: scheduleForm.earTagNo,
-      farmerName: scheduleForm.farmerName || 'Hinunangan Farmer',
-      farmerAddress: scheduleForm.farmerAddress || 'Hinunangan',
-      barangay: scheduleForm.barangay || 'Poblacion',
+      farmerName: String(scheduleForm.farmerName).trim(),
+      farmerAddress: scheduleForm.farmerAddress || '',
+      barangay: String(scheduleForm.barangay).trim(),
       swineType: scheduleForm.swineType || 'finisher',
-      weightKg: Number(scheduleForm.weightKg || 90),
+      weightKg: Number(scheduleForm.weightKg),
       estimatedPricePhp: scheduleForm.estimatedPricePhp ? Number(scheduleForm.estimatedPricePhp) : undefined,
-      buyerName: scheduleForm.buyerName || 'Local Meat Buyer',
+      buyerName: String(scheduleForm.buyerName).trim(),
       buyerContact: scheduleForm.buyerContact,
-      vehiclePlateNo: scheduleForm.vehiclePlateNo || 'Plate Pending',
+      vehiclePlateNo: scheduleForm.vehiclePlateNo || '',
       driverName: scheduleForm.driverName,
-      destination: scheduleForm.destination || 'Hinunangan Municipal Abattoir',
+      destination: String(scheduleForm.destination).trim(),
       scheduledDate: scheduleForm.scheduledDate || new Date().toISOString().split('T')[0],
       scheduledTime: scheduleForm.scheduledTime || '06:00 AM',
       status: scheduleForm.status || 'scheduled',
-      vhcNumber: scheduleForm.vhcNumber || `VHC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
+      vhcNumber: scheduleForm.vhcNumber?.trim() || undefined, // issued by the veterinarian; never invented,
       shippingPermitNo: scheduleForm.shippingPermitNo,
       vehicleDisinfected: !!scheduleForm.vehicleDisinfected,
       asfZoneCleared: !!scheduleForm.asfZoneCleared,
       earTagVerified: !!scheduleForm.earTagVerified,
-      gatePassNo: scheduleForm.gatePassNo || `GP-${Date.now()}`,
+      gatePassNo: scheduleForm.gatePassNo || `GP-${new Date().getFullYear()}-${Date.now().toString(36).toUpperCase()}`,
       inspectedBy: scheduleForm.inspectedBy || currentUser?.name || 'Municipal Officer',
       notes: scheduleForm.notes,
       createdAt: new Date().toISOString(),
@@ -155,6 +172,10 @@ export const SwineTakeoffManager: React.FC<SwineTakeoffManagerProps> = ({
   };
 
   const handleUpdateStatus = async (record: SwineTakeoffRecord, newStatus: SwineTakeoffRecord['status']) => {
+    if (['cleared', 'in_transit', 'completed'].includes(newStatus) && (!record.vehicleDisinfected || !record.asfZoneCleared || !record.earTagVerified)) {
+      alert('Open and edit this take-off to confirm vehicle disinfection, ASF zone clearance and ear-tag verification first.');
+      return;
+    }
     if (await saveTakeoff({...record,status:newStatus})) await onRefresh();
   };
 
@@ -206,10 +227,10 @@ export const SwineTakeoffManager: React.FC<SwineTakeoffManagerProps> = ({
                   scheduledDate: new Date().toISOString().split('T')[0],
                   scheduledTime: '05:30 AM',
                   status: 'scheduled',
-                  vehicleDisinfected: true,
-                  asfZoneCleared: true,
-                  earTagVerified: true,
-                  gatePassNo: `GP-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
+                  vehicleDisinfected: false,
+                  asfZoneCleared: false,
+                  earTagVerified: false,
+                  gatePassNo: `GP-${new Date().getFullYear()}-${Date.now().toString(36).toUpperCase()}`,
                   inspectedBy: currentUser?.name || 'Municipal Livestock Inspector',
                 });
                 setIsScheduleModalOpen(true);
@@ -302,6 +323,18 @@ export const SwineTakeoffManager: React.FC<SwineTakeoffManagerProps> = ({
               <option value="in_transit">In-Transit</option>
               <option value="completed">Completed / Processed</option>
             </select>
+            <button
+              type="button"
+              disabled={!filteredTakeoffs.length}
+              onClick={() => downloadCsv('swine-takeoff-dispatch-log',
+                ['Scheduled date', 'Time', 'Status', 'Ear tag', 'Farmer', 'Barangay', 'Weight (kg)', 'Buyer', 'Destination', 'Vehicle plate', 'Driver', 'Gate pass no.', 'VHC no.', 'Shipping permit no.', 'Vehicle disinfected', 'ASF zone cleared', 'Ear tag verified', 'Inspected by'],
+                filteredTakeoffs.map(t => [t.scheduledDate, t.scheduledTime, t.status, t.earTagNo, t.farmerName, t.barangay, t.weightKg, t.buyerName || '', t.destination, t.vehiclePlateNo || '', t.driverName || '', t.gatePassNo || '', t.vhcNumber || '', t.shippingPermitNo || '',
+                  t.vehicleDisinfected ? 'Yes' : 'No', t.asfZoneCleared ? 'Yes' : 'No', t.earTagVerified ? 'Yes' : 'No', t.inspectedBy || '']))}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs border border-stone-300 rounded-xl bg-white font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-50"
+              title="Download the filtered dispatch log as a CSV file (opens in Excel)"
+            >
+              <Download className="w-3.5 h-3.5" /> Export CSV
+            </button>
           </div>
         </div>
 
@@ -394,7 +427,7 @@ export const SwineTakeoffManager: React.FC<SwineTakeoffManagerProps> = ({
                       </div>
                       <div className="flex items-center gap-2">
                         <User className="w-3.5 h-3.5 text-stone-400 shrink-0" />
-                        <span className="truncate">Buyer: <strong>{record.buyerName || 'Local Meat Consolidator'}</strong></span>
+                        <span className="truncate">Buyer: <strong>{record.buyerName || 'Not recorded'}</strong></span>
                       </div>
                     </div>
 

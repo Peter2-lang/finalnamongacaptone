@@ -226,6 +226,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [swineRecordId] = useState(() => initialData?.id || crypto.randomUUID());
   const saveCompletedRef = useRef(false);
+  const mapPickerRef = useRef<HTMLDivElement>(null);
   const submissionInProgressRef = useRef(false);
   const fieldElementRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const attachmentPathsRef = useRef<Array<{ path: string; documentId?: string }>>([]);
@@ -1607,7 +1608,11 @@ export const SwineForm: React.FC<SwineFormProps> = ({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setShowMapPicker(true)}
+                onClick={() => {
+                  // Open the map (if collapsed) and bring it into view so the user can click to place the pin.
+                  setShowMapPicker(true);
+                  requestAnimationFrame(() => mapPickerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+                }}
                 className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] px-3 py-1.5 rounded-lg shadow-xs flex items-center gap-1 transition cursor-pointer"
               >
                 <MapPin className="w-3.5 h-3.5" />
@@ -1785,7 +1790,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
             </div>
 
             {showMapPicker && (
-              <div className="mt-1 rounded-2xl overflow-hidden border border-stone-300 shadow-sm relative">
+              <div ref={mapPickerRef} className="mt-1 rounded-2xl overflow-hidden border border-stone-300 shadow-sm relative">
                 <GisMap
                   swineList={allExistingSwine}
                   barangays={barangays}

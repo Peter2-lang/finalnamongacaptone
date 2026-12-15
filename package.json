@@ -19,6 +19,7 @@
     "audit:inventory": "node scripts/inventory-system.mjs",
     "test:browser": "playwright test",
     "test:layout": "node --import tsx tests/browser/layout-audit.ts",
+    "test:clicks": "node --import tsx tests/browser/click-audit.ts",
     "i18n:audit": "node scripts/audit-translations.mjs",
     "i18n:check": "node scripts/audit-translations.mjs --check",
     "i18n:collect": "node scripts/i18n/catalog.mjs",
