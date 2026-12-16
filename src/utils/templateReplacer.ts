@@ -58,7 +58,47 @@ export const AVAILABLE_PLACEHOLDERS = [
   { key: '{{male_count}}', label: 'Male Head Count', sample: 'Calculated from selected registry records' },
   { key: '{{color_description}}', label: 'Color / Breed Description', sample: 'Assorted (White / Cross)' },
   { key: '{{issued_at}}', label: 'Place of Issuance', sample: 'Barangay Nava, Hinunangan, Southern Leyte' },
+  { key: '{{number_of_pigs_words}}', label: 'Number of Heads in Words', sample: 'ELEVEN' },
+  { key: '{{date_issued_long}}', label: 'Date Issued (10th day of December, 2026)', sample: '10th day of December, 2026' },
+  { key: '{{total_price}}', label: 'Total Price (price per kilo x total kgs)', sample: '₱47,640.00' },
 ];
+
+const ONES = ['ZERO','ONE','TWO','THREE','FOUR','FIVE','SIX','SEVEN','EIGHT','NINE','TEN','ELEVEN','TWELVE','THIRTEEN','FOURTEEN','FIFTEEN','SIXTEEN','SEVENTEEN','EIGHTEEN','NINETEEN'];
+const TENS = ['','','TWENTY','THIRTY','FORTY','FIFTY','SIXTY','SEVENTY','EIGHTY','NINETY'];
+
+/** 11 -> "ELEVEN", 125 -> "ONE HUNDRED TWENTY-FIVE"; as written on barangay certifications. */
+export function numberToWords(value: unknown): string {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 0 || n > 9999) return '';
+  const below100 = (x: number) => x < 20 ? ONES[x] : `${TENS[Math.floor(x / 10)]}${x % 10 ? `-${ONES[x % 10]}` : ''}`;
+  const below1000 = (x: number) => x < 100 ? below100(x) : `${ONES[Math.floor(x / 100)]} HUNDRED${x % 100 ? ` ${below100(x % 100)}` : ''}`;
+  return n < 1000 ? below1000(n) : `${ONES[Math.floor(n / 1000)]} THOUSAND${n % 1000 ? ` ${below1000(n % 1000)}` : ''}`;
+}
+
+const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const ordinal = (day: number) => `${day}${day % 100 >= 11 && day % 100 <= 13 ? 'th' : ['th','st','nd','rd'][day % 10] || 'th'}`;
+
+/** "2026-12-10" or "December 10, 2026" -> "10th day of December, 2026". */
+export function formatIssuedDayLong(value: unknown): string {
+  const text = String(value ?? '').trim();
+  if (!text) return '';
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const date = iso ? new Date(Date.UTC(+iso[1], +iso[2] - 1, +iso[3])) : new Date(`${text} UTC`);
+  if (!Number.isFinite(date.getTime())) return text;
+  return `${ordinal(date.getUTCDate())} day of ${MONTHS[date.getUTCMonth()]}, ${date.getUTCFullYear()}`;
+}
+
+const firstNumber = (value: unknown) => {
+  const match = String(value ?? '').replace(/,/g, '').match(/\d+(?:\.\d+)?/);
+  return match ? Number(match[0]) : NaN;
+};
+
+/** Price per kilo x total kilograms, e.g. 120 x 397 -> "₱47,640.00". Empty when either is missing. */
+export function computeTotalPrice(pricePerKilo: unknown, totalKgs: unknown): string {
+  const price = firstNumber(pricePerKilo), kgs = firstNumber(totalKgs);
+  if (!Number.isFinite(price) || !Number.isFinite(kgs) || price <= 0 || kgs <= 0) return '';
+  return `₱${(price * kgs).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
 
 /**
  * Replaces all {{placeholder}} variables with actual values from data context.
@@ -102,6 +142,9 @@ export function replaceTemplatePlaceholders(
     female_count: String(safeData.female_count ?? '—'),
     male_count: String(safeData.male_count ?? '—'),
     color_description: safeData.color_description || '—',
+    number_of_pigs_words: safeData.number_of_pigs_words || numberToWords(safeData.number_of_pigs ?? safeData.heads) || '—',
+    date_issued_long: safeData.date_issued_long || formatIssuedDayLong(safeData.date_issued || safeData.issue_date) || '—',
+    total_price: safeData.total_price || computeTotalPrice(safeData.price_per_kilo, safeData.total_kgs) || '—',
     issued_at: safeData.issued_at || (
       safeData.barangay
         ? `Barangay ${safeData.barangay}, Hinunangan, Southern Leyte`

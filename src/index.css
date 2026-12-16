@@ -433,6 +433,11 @@ body {
     page: biosecurity-report;
   }
 
+  body[data-print-target="issued-archive"] [data-print-document="issued-archive"],
+  body[data-print-target="raisers-directory"] [data-print-document="raisers-directory"] {
+    overflow: visible !important;
+  }
+
   body[data-print-target="transmittal"] [data-print-document="transmittal"] {
     page: transmittal;
   }

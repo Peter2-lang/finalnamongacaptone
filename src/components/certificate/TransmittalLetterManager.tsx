@@ -235,26 +235,31 @@ For your information and official file.`,
                 <span><InterfaceText source="Edit" /></span>
               </button>
 
-              <button
-                type="button"
-                onClick={handlePrint}
-                className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs shadow-sm flex items-center gap-1.5 transition cursor-pointer"
-              >
-                <Printer className="w-4 h-4" />
-                <span>Print Letter</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleExportPdf}
-                disabled={isExportingPdf}
-                className="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs shadow-sm flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
-              >
-                <FileText className="w-4 h-4" />
-                <span><InterfaceText source="Download PDF" /></span>
-              </button>
             </>
           )}
+
+          {/* Always visible so every report tab offers Print and Download; enabled once a letter is open. */}
+          <button
+            type="button"
+            onClick={handlePrint}
+            disabled={!selectedLetter}
+            title={selectedLetter ? undefined : 'Open a saved transmittal letter to print it'}
+            className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs shadow-sm flex items-center gap-1.5 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Print Letter</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportPdf}
+            disabled={isExportingPdf || !selectedLetter}
+            title={selectedLetter ? undefined : 'Open a saved transmittal letter to download it'}
+            className="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs shadow-sm flex items-center gap-1.5 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <FileText className="w-4 h-4" />
+            <span><InterfaceText source="Download PDF" /></span>
+          </button>
         </div>
       </div>
 

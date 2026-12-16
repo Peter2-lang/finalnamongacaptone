@@ -1572,3 +1572,20 @@ export async function persistSwineImportBatch(
     return result;
   });
 }
+
+/**
+ * Returns which legacy-backup head markers ("[legacy:bat_x#3]") already exist in
+ * swine notes, so re-importing the same Livestock Registry backup does not duplicate heads.
+ */
+export async function findExistingLegacyRefs(refs: string[]): Promise<Set<string>> {
+  const unique = [...new Set(refs.filter(ref => /^\[legacy:[A-Za-z0-9_-]{1,80}#\d{1,5}\]$/.test(ref)))];
+  if (!unique.length) return new Set();
+  const patterns = unique.map(ref => `%${ref.replace(/[\\%_]/g, char => `\\${char}`)}%`);
+  const result = await pool.query(
+    "SELECT custom_fields->>'notes' AS notes FROM public.swine_records WHERE custom_fields->>'notes' LIKE ANY($1::text[])",
+    [patterns],
+  );
+  const found = new Set<string>();
+  for (const row of result.rows) for (const ref of unique) if (String(row.notes || '').includes(ref)) found.add(ref);
+  return found;
+}

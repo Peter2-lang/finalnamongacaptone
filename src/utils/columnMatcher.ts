@@ -778,7 +778,9 @@ export function validateImportRow(
   const farmerName = String(core.farmer_name ?? '').trim();
   if (!farmerName) issue('farmer_name', '', 'Farmer Name is required and cannot be empty.');
   const rawBarangay = String(core.barangay ?? '').trim();
-  const barangay = barangays.find(b => normalizeHeader(b.name) === normalizeHeader(rawBarangay));
+  // Older registries spell the island barangays without "Island" (San Pablo, San Pedro).
+  const barangay = barangays.find(b => normalizeHeader(b.name) === normalizeHeader(rawBarangay))
+    || (rawBarangay ? barangays.find(b => normalizeHeader(b.name) === `${normalizeHeader(rawBarangay)} island`) : undefined);
   if (!barangay) issue('barangay', rawBarangay, rawBarangay ? `Unknown barangay "${rawBarangay}". Select an existing Hinunangan barangay.` : 'Barangay is required for biosecurity zoning.');
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   for (const key of ['farmer_id', 'record_id']) if (core[key] && !uuid.test(String(core[key]))) issue(key, core[key], `${key} must reference a valid UUID.`);

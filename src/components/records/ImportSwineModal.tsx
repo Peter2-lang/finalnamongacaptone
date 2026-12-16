@@ -1,6 +1,7 @@
 import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
 import { IMPORT_LIMITS, normalizeImportDataset, stableImportFingerprint } from '../../utils/swineImportData';
+import { LEGACY_BACKUP_MAX_HEADS, LEGACY_REF_PATTERN, convertLegacyLivestockBackup, describeLegacySummary, isLegacyLivestockBackup } from '../../utils/legacyLivestockBackup';
 import { HINUNANGAN_BARANGAYS } from '../../data/barangays';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
@@ -96,6 +97,7 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
   const [rawHeaders, setRawHeaders] = useState<string[]>([]);
   const [rawRows, setRawRows] = useState<Record<string, any>[]>([]);
   const [fileReadError, setFileReadError] = useState<string | null>(null);
+  const [sourceNotice, setSourceNotice] = useState<string | null>(null);
   const [isReadingFile, setIsReadingFile] = useState<boolean>(false);
 
   // Active Form Schema (core + dynamic fields)
@@ -159,9 +161,25 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
 
 
   // Existing ear tags set for fast lookup
-  const existingEarTags = new Set<string>(
+  const existingEarTags = useMemo(() => new Set<string>(
     existingRecords.map(r => (r.pigIdTag || r.earTagNo || '').trim().toUpperCase()).filter(Boolean)
-  );
+  ), [existingRecords]);
+  // Rows from a legacy backup carry a [legacy:batch#head] marker in Notes, so a second
+  // import of the same backup is recognised instead of doubling the herd.
+  const existingLegacyRefs = useMemo(() => {
+    const refs = new Set<string>();
+    for (const record of existingRecords) for (const match of String(record.notes || '').matchAll(LEGACY_REF_PATTERN)) refs.add(match[0]);
+    return refs;
+  }, [existingRecords]);
+  const existingById = useMemo(() => {
+    const index = new Map<string, SwineRecord>();
+    for (const record of existingRecords) {
+      index.set(record.id, record);
+      const tag = (record.pigIdTag || record.earTagNo || '').toUpperCase();
+      if (tag) index.set(`tag:${tag}`, record);
+    }
+    return index;
+  }, [existingRecords]);
 
   // List of all existing system fields (Core + Custom Schema)
   const availableTargetFields = [
@@ -204,6 +222,7 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
     setFile(selectedFile);
     setIsReadingFile(true);
     setFileReadError(null);
+    setSourceNotice(null);
     setImportFailures([]);
     setResultStatus('');
     importBatchIdRef.current = crypto.randomUUID();
@@ -213,8 +232,19 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
       if (!/\.(json|csv|xlsx|xls)$/i.test(selectedFile.name)) throw new Error('Supported formats (up to 10 MB / 10,000 rows): .json, .csv, .xlsx, .xls.');
       if (selectedFile.size > IMPORT_LIMITS.bytes) throw new Error('File exceeds the supported 10 MB limit.');
       let jsonData: Record<string, any>[];
+      let maxRows: number = IMPORT_LIMITS.rows;
       if (selectedFile.name.toLowerCase().endsWith('.json')) {
-        jsonData = normalizeImportDataset(JSON.parse((await selectedFile.text()).replace(/^\uFEFF/, ''))).rows;
+        let parsed: unknown;
+        try { parsed = JSON.parse((await selectedFile.text()).replace(/^\uFEFF/, '')); }
+        catch { throw new Error('The file is not valid JSON. Re-export it from the source system and try again.'); }
+        if (isLegacyLivestockBackup(parsed)) {
+          const converted = convertLegacyLivestockBackup(parsed, currentUser?.role === 'focal' && currentUser.assignedBarangay ? {barangayScope: currentUser.assignedBarangay} : {});
+          jsonData = converted.rows;
+          maxRows = LEGACY_BACKUP_MAX_HEADS;
+          setSourceNotice(describeLegacySummary(converted.summary));
+        } else {
+          jsonData = normalizeImportDataset(parsed).rows;
+        }
       } else {
         const data = await selectedFile.arrayBuffer();
         const workbook = XLSX.read(data, { type: 'array', cellDates: true, cellNF: false, cellText: false });
@@ -233,7 +263,7 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
         });
       }
 
-      const dataset = normalizeImportDataset(jsonData);
+      const dataset = normalizeImportDataset(jsonData, {maxRows});
       jsonData = dataset.rows;
       const headers = dataset.headers;
       setRawHeaders(headers);
@@ -336,6 +366,11 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
     const seenTags = new Set<string>(), seenRows = new Set<string>();
     return rawRows.map((row, index) => {
       const result = validateImportRow(index + 1, row, mappings, barangays.length ? barangays : HINUNANGAN_BARANGAYS, existingEarTags, seenTags, duplicateHandling);
+      const legacyRef = String(result.mappedRecord.notes || '').match(LEGACY_REF_PATTERN)?.[0];
+      if (legacyRef && existingLegacyRefs.has(legacyRef) && duplicateHandling !== 'rename') {
+        result.isValid = false; result.isDuplicate = true;
+        result.errors.push({row:index + 1, field:'notes', message:'Already imported from this backup. Row skipped.', severity:'error'});
+      }
       const fingerprint = stableImportFingerprint({...result.mappedRecord,id:undefined,registeredAt:undefined});
       if (seenRows.has(fingerprint)) {
         result.isValid = false; result.isDuplicate = true;
@@ -474,7 +509,8 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
             rows.push(next); bytes += rowBytes; offset++;
           }
           const records = rows.map(row => {
-            const existing = existingRecords.find(record => (record.pigIdTag || record.earTagNo || '').toUpperCase() === row.mappedRecord.pigIdTag?.toUpperCase() || record.id === row.mappedRecord.id);
+            const tag = row.mappedRecord.pigIdTag?.toUpperCase();
+            const existing = (tag ? existingById.get(`tag:${tag}`) : undefined) || existingById.get(String(row.mappedRecord.id));
             if (!existing || duplicateHandling !== 'update') return row.mappedRecord;
             const patch: Record<string,any> = {id:existing.id,pigIdTag:existing.pigIdTag,earTagNo:existing.earTagNo,farmerName:existing.farmerName,barangay:existing.barangay,customFields:row.mappedRecord.customFields};
             const properties: Record<string,string[]> = {
@@ -505,7 +541,7 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
         const cache = new Map(storageService.getSwineRecords().map(record => [record.id,record]));
         result.data.forEach((record:SwineRecord) => {
           cache.set(record.id,{...record,isSynced:true});
-          if (existingRecords.some(existing => existing.id === record.id)) updated++; else created++;
+          if (existingById.has(record.id)) updated++; else created++;
         });
         savedCount += result.data.length;
         storageService.saveSwineRecords([...cache.values()]);
@@ -572,7 +608,7 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
                   {t('import_title', 'Smart Swine Registry Importer')}
                 </h2>
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/20 text-emerald-200 border border-emerald-400/30">
-                  XLSX / XLS / CSV
+                  JSON / XLSX / CSV
                 </span>
               </div>
               <p className="text-xs text-emerald-200/80">
@@ -709,6 +745,13 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
             </div>
           )}
 
+          {sourceNotice && (
+            <div role="status" className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-900 text-xs">
+              <p className="font-bold">Backup converted</p>
+              <p className="mt-0.5 text-emerald-800">{sourceNotice}</p>
+            </div>
+          )}
+
           {!canCreateFields && <p className="text-xs text-amber-800">New field creation requires an administrator. Existing fields can be mapped and imported; unconfirmed new fields are excluded.</p>}
           {mappings.some(mapping => mapping.typeWarning) && <div role="status" className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-3">{mappings.filter(mapping => mapping.typeWarning).map(mapping => <p key={mapping.fileHeader}>{mapping.fileHeader}: {mapping.typeWarning}</p>)}</div>}
           {/* STEP 1: UPLOAD SPREADSHEET */}
@@ -748,7 +791,7 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
                       ? 'Supports Comma-Separated Values (.csv).'
                       : initialFileType === 'xlsx'
                       ? 'Supports Microsoft Excel (.xlsx, .xls).'
-                      : 'Supports JSON (.json), Excel (.xlsx, .xls), and CSV (.csv). Limit: 10 MB / 10,000 rows.'}
+                      : 'Supports JSON (.json), Excel (.xlsx, .xls), and CSV (.csv). Limit: 10 MB / 10,000 rows. Livestock Registry full backups (.json) are converted automatically.'}
                   </p>
                 </div>
 

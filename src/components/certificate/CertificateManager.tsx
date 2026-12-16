@@ -59,6 +59,8 @@ import { TransmittalLetterManager } from './TransmittalLetterManager';
 import { calculateSwineAge, formatDobDisplay } from '../../utils/swineRegistryLogic';
 import { downloadElementAsPdf } from '../../utils/pdfUtils';
 import { printDocument } from '../../utils/printUtils';
+import { downloadCsv } from '../../utils/exportEncoding';
+import { DocumentExportBar } from './DocumentExportBar';
 import { filterCertificateTemplates } from '../../utils/certificateTemplateFilters';
 import { useCertificateTemplateSync } from '../../hooks/useCertificateTemplateSync';
 
@@ -422,6 +424,9 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
 
   const printableReportRef = useRef<HTMLDivElement>(null);
   const biosecurityReportRef = useRef<HTMLDivElement>(null);
+  const archiveReportRef = useRef<HTMLDivElement>(null);
+  const directoryReportRef = useRef<HTMLDivElement>(null);
+  const [exportingTab, setExportingTab] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -874,6 +879,69 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
     } finally {
       setIsExportingReportPdf(false);
     }
+  };
+
+  // Paper chosen in the masterlist settings, as a CSS @page size and a jsPDF format.
+  const masterlistPageCss = paperSize === 'folio'
+    ? (orientation === 'landscape' ? '13in 8.5in' : '8.5in 13in')
+    : `${paperSize === 'a4' ? 'A4' : paperSize} ${orientation}`;
+  const masterlistPdfFormat: 'a4' | 'letter' | 'legal' | [number, number] = paperSize === 'folio' ? [215.9, 330.2] : paperSize;
+
+  const downloadTabPdf = async (
+    key: string,
+    element: HTMLElement | null,
+    fileName: string,
+    options: { format?: 'a4' | 'letter' | 'legal' | [number, number]; orientation?: 'portrait' | 'landscape' } = {},
+  ) => {
+    if (!element) {
+      setExportNotice('This document is not available for PDF export.');
+      return;
+    }
+    setExportingTab(key);
+    setExportNotice('Generating PDF…');
+    try {
+      await downloadElementAsPdf(element, `${fileName}-${new Date().toLocaleDateString('en-CA')}.pdf`, {
+        format: options.format || 'letter', orientation: options.orientation || 'portrait', marginMm: 8,
+      });
+      setExportNotice('PDF downloaded.');
+      setTimeout(() => setExportNotice(null), 3000);
+    } catch (error) {
+      setExportNotice(error instanceof Error ? `PDF generation failed: ${error.message}` : 'PDF generation failed.');
+    } finally {
+      setExportingTab(null);
+    }
+  };
+
+  const scopeLabel = selectedBarangayScope === 'all' ? 'All-Barangays' : selectedBarangayScope.replace(/\s+/g, '-');
+
+  // One row per raiser (farmer + barangay), so the directory lists people, not individual pigs.
+  const raiserDirectory = useMemo(() => {
+    const raisers = new Map<string, { name: string; barangay: string; rsbsa: string; heads: number; breeds: Set<string>; readyToSell: number }>();
+    for (const swine of filteredSwineList) {
+      const key = `${(swine.farmerName || '').trim().toLowerCase()}|${(swine.barangay || '').trim().toLowerCase()}`;
+      const entry = raisers.get(key) || { name: swine.farmerName || '—', barangay: swine.barangay || '—', rsbsa: getFormattedRsbsaId(swine), heads: 0, breeds: new Set<string>(), readyToSell: 0 };
+      entry.heads += 1;
+      if (swine.breed) entry.breeds.add(swine.breed);
+      if (swine.readyToSell) entry.readyToSell += 1;
+      raisers.set(key, entry);
+    }
+    return [...raisers.values()].sort((a, b) => a.barangay.localeCompare(b.barangay) || a.name.localeCompare(b.name));
+  }, [filteredSwineList]);
+
+  const handleExportArchiveCsv = () => {
+    const headers = ['Certificate No.', 'Issue Date', 'Farmer / Raiser', 'Barangay', 'Heads', 'Buyer', 'Destination', 'O.R. Number', 'Amount Paid', 'Issued By'];
+    downloadCsv(`Issued-Certificates-${scopeLabel}`, headers, filteredArchive.map(cert => [
+      cert.certificateNo || '', cert.issueDate || '', cert.farmerName || '', cert.farmerBarangay || cert.issuingBarangay || '',
+      cert.numberOfHeads ?? '', cert.buyerName || '', cert.destinationBarangay || cert.destinationMunicipality || '',
+      cert.orNumber || '', cert.amountPaid ?? '', cert.punongBarangay || cert.authorizedBy || '',
+    ]));
+    logExportEvent('issued-archive', 'csv', filteredArchive.length);
+  };
+
+  const handleExportDirectoryCsv = () => {
+    downloadCsv(`Swine-Raisers-Directory-${scopeLabel}`, ['RSBSA ID', 'Raiser', 'Barangay', 'Registered Heads', 'Ready to Sell', 'Breeds'],
+      raiserDirectory.map(raiser => [raiser.rsbsa, raiser.name, raiser.barangay, raiser.heads, raiser.readyToSell, [...raiser.breeds].join('; ')]));
+    logExportEvent('raisers-directory', 'csv', raiserDirectory.length);
   };
 
   const handleViewCertificate = (cert: IssuedCertificate) => {
@@ -1501,6 +1569,17 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
               </div>
             </div>
 
+            <DocumentExportBar
+              title="Print or download this archive"
+              subtitle={`${filteredArchive.length} issued certificate(s) in the current search.`}
+              count={filteredArchive.length}
+              onPrint={() => triggerScopedPrint('issued-archive')}
+              onDownloadPdf={() => downloadTabPdf('issued-archive', archiveReportRef.current, `Issued-Certificates-${scopeLabel}`, { orientation: 'landscape' })}
+              onExportCsv={handleExportArchiveCsv}
+              isGeneratingPdf={exportingTab === 'issued-archive'}
+              emptyHint="No issued certificates match the current search."
+            />
+
             {filteredArchive.length === 0 ? (
               <div className="text-center py-12 space-y-3">
                 <FileText className="w-12 h-12 text-stone-300 mx-auto" />
@@ -1518,7 +1597,12 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
                 </button>
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div ref={archiveReportRef} data-print-document="issued-archive" className="overflow-x-auto bg-white">
+                <div className="mb-3 hidden text-center print:block">
+                  <p className="text-xs font-semibold uppercase">Municipality of Hinunangan • Southern Leyte</p>
+                  <h3 className="text-base font-black uppercase">Issued Barangay Certificates</h3>
+                  <p className="text-[11px]">{filteredArchive.length} certificate(s) • Printed {new Date().toLocaleDateString('en-PH', { year: 'numeric', month: 'long', day: 'numeric' })}</p>
+                </div>
                 <table className="w-full text-xs text-left border-collapse">
                   <thead>
                     <tr className="bg-slate-50 border-b border-stone-200 text-slate-600 font-bold uppercase text-[10px] tracking-wider">
@@ -1529,7 +1613,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
                       <th className="py-2.5 px-3">Buyer & Destination</th>
                       <th className="py-2.5 px-3">O.R. Number</th>
                       <th className="py-2.5 px-3">Issued By</th>
-                      <th className="py-2.5 px-3 text-right"><InterfaceText source="Actions" /></th>
+                      <th className="no-print py-2.5 px-3 text-right"><InterfaceText source="Actions" /></th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100">
@@ -1565,7 +1649,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
                         <td className="py-3 px-3 text-slate-700 font-semibold">
                           {cert.punongBarangay || cert.authorizedBy || '—'}
                         </td>
-                        <td className="py-3 px-3 text-right">
+                        <td className="no-print py-3 px-3 text-right">
                           <div className="flex items-center justify-end gap-1.5">
                             <button
                               type="button"
@@ -1927,6 +2011,20 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
         {/* 3. MASTERLIST REGISTRY */}
         {/* ========================================================================= */}
         {documentType === 'masterlist' && (
+          <div className="space-y-4">
+          <DocumentExportBar
+            title="Masterlist of registered swine raisers"
+            subtitle={`${filteredSwineList.length} registered swine • prints on ${paperSize.toUpperCase()} ${orientation}`}
+            count={filteredSwineList.length}
+            onPrint={() => {
+              try { printDocument('masterlist', masterlistPageCss); }
+              catch (error) { setExportNotice(error instanceof Error ? error.message : 'Unable to open the browser print dialog.'); }
+            }}
+            onDownloadPdf={() => downloadTabPdf('masterlist', printableReportRef.current, `DA-Hinunangan-Masterlist-${scopeLabel}`, { format: masterlistPdfFormat, orientation })}
+            onExportCsv={handleExportCsv}
+            isGeneratingPdf={exportingTab === 'masterlist'}
+            emptyHint="No registered swine match the current filters."
+          />
           <div
             ref={printableReportRef}
             data-print-document="masterlist"
@@ -2082,6 +2180,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
               </div>
             </div>
           </div>
+          </div>
         )}
 
         {/* ========================================================================= */}
@@ -2101,33 +2200,55 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
         {/* 5. RAISERS DIRECTORY & BIOSECURITY REPORT VIEWS */}
         {/* ========================================================================= */}
         {documentType === 'directory' && (
-          <div className="bg-white rounded-xl border border-stone-300 p-6 space-y-4 shadow-sm font-sans">
-            <h2 className="text-base font-black text-slate-900 uppercase">
-              Hinunangan Swine Raisers Directory
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {filteredSwineList.map(swine => (
-                <div
-                  key={swine.id}
-                  className="p-3.5 rounded-xl border border-stone-200 bg-slate-50 space-y-1.5"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] font-bold text-blue-700">
-                      {getFormattedRsbsaId(swine)}
-                    </span>
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
-                      {swine.status || '—'}
-                    </span>
-                  </div>
-                  <h4 className="font-bold text-xs text-slate-900 uppercase">{swine.farmerName}</h4>
-                  <p className="text-[11px] text-slate-600">
-                    📍 Barangay {swine.barangay || '—'}
-                  </p>
-                  <p className="text-[11px] text-slate-500">
-                    🐷 {swine.breed || '—'} • {swine.weightKg ?? '—'} kg
-                  </p>
-                </div>
-              ))}
+          <div className="space-y-4">
+            <DocumentExportBar
+              title="Hinunangan Swine Raisers Directory"
+              subtitle={`${raiserDirectory.length} raiser(s) with ${filteredSwineList.length} registered head(s).`}
+              count={raiserDirectory.length}
+              onPrint={() => triggerScopedPrint('raisers-directory')}
+              onDownloadPdf={() => downloadTabPdf('raisers-directory', directoryReportRef.current, `Swine-Raisers-Directory-${scopeLabel}`)}
+              onExportCsv={handleExportDirectoryCsv}
+              isGeneratingPdf={exportingTab === 'raisers-directory'}
+              emptyHint="No registered raisers match the current filters."
+            />
+            <div
+              ref={directoryReportRef}
+              data-print-document="raisers-directory"
+              className="bg-white rounded-xl border border-stone-300 p-6 space-y-4 shadow-sm font-sans"
+            >
+              <div className="text-center space-y-1 border-b border-stone-200 pb-3">
+                <p className="text-xs font-semibold uppercase text-stone-600">Municipality of Hinunangan • Province of Southern Leyte</p>
+                <h3 className="text-base font-black uppercase text-slate-900">Swine Raisers Directory</h3>
+                <p className="text-[11px] text-stone-500">
+                  {selectedBarangayScope === 'all' ? 'All barangays' : `Barangay ${selectedBarangayScope}`} • {raiserDirectory.length} raiser(s) • {filteredSwineList.length} head(s)
+                </p>
+              </div>
+              <table className="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-stone-300 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                    <th className="px-2 py-2">#</th>
+                    <th className="px-2 py-2">RSBSA ID</th>
+                    <th className="px-2 py-2">Raiser</th>
+                    <th className="px-2 py-2">Barangay</th>
+                    <th className="px-2 py-2 text-right">Heads</th>
+                    <th className="px-2 py-2 text-right">Ready to sell</th>
+                    <th className="px-2 py-2">Breeds</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {raiserDirectory.map((raiser, index) => (
+                    <tr key={`${raiser.name}|${raiser.barangay}`}>
+                      <td className="px-2 py-2 text-stone-500">{index + 1}</td>
+                      <td className="px-2 py-2 font-mono text-[11px] text-blue-700">{raiser.rsbsa}</td>
+                      <td className="px-2 py-2 font-bold uppercase text-slate-900">{raiser.name}</td>
+                      <td className="px-2 py-2">{raiser.barangay}</td>
+                      <td className="px-2 py-2 text-right font-bold">{raiser.heads}</td>
+                      <td className="px-2 py-2 text-right">{raiser.readyToSell}</td>
+                      <td className="px-2 py-2">{[...raiser.breeds].join(', ') || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
         )}

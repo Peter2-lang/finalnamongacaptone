@@ -15,12 +15,32 @@ export function assertSafeImportValue(value: unknown, depth = 0): void {
     for (const [key, item] of Object.entries(value)) { assertSafeImportKey(key); assertSafeImportValue(item, depth + 1); }
   }
 }
+/**
+ * The system's own full backup keeps swine under "swine" with nested helper objects
+ * (age, biosecurity). Only scalar columns and custom fields are importable; accounts,
+ * messages and settings in that backup are never read here.
+ */
+function registryBackupSwine(value: unknown): unknown {
+  if (!Array.isArray(value)) return undefined;
+  return value.map(row => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(row)) {
+      if (key === 'customFields' || item === null || typeof item !== 'object') out[key] = item;
+    }
+    return out;
+  });
+}
 /** Both JSON and spreadsheet readers pass through the same dataset contract. */
-export function normalizeImportDataset(input: unknown): { rows: Record<string, any>[]; headers: string[] } {
-  const container = input as {records?: unknown; data?: unknown};
-  const data = Array.isArray(input) ? input : container?.records ?? container?.data;
-  if (!Array.isArray(data) || !data.length) throw new Error('Provide a nonempty array of records, or an object with a records/data array.');
-  if (data.length > IMPORT_LIMITS.rows) throw new Error(`A file supports up to ${IMPORT_LIMITS.rows.toLocaleString()} records. Split larger files before importing.`);
+export function normalizeImportDataset(input: unknown, options: { maxRows?: number } = {}): { rows: Record<string, any>[]; headers: string[] } {
+  const maxRows = options.maxRows ?? IMPORT_LIMITS.rows;
+  const container = input as {records?: unknown; data?: unknown; swine?: unknown};
+  const data = Array.isArray(input) ? input : container?.records ?? container?.data ?? registryBackupSwine(container?.swine);
+  if (!Array.isArray(data) || !data.length) {
+    const keys = input && typeof input === 'object' && !Array.isArray(input) ? Object.keys(input).slice(0, 6) : [];
+    throw new Error(`Unrecognized JSON layout${keys.length ? ` (top-level keys: ${keys.join(', ')})` : ''}. Use an array of records, an object with a "records" or "data" array, a DA Hinunangan system backup, or a Livestock Registry full backup.`);
+  }
+  if (data.length > maxRows) throw new Error(`A file supports up to ${maxRows.toLocaleString()} records. Split larger files before importing.`);
   const headers = new Set<string>();
   const rows = data.map((row, index) => {
     if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error(`Row ${index + 1} must be a record object.`);
