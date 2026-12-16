@@ -7,7 +7,7 @@ import { answerAssistant, AssistantDataError, type Generate } from './assistantE
 import type { ASFRegulatoryDocument } from '../types.ts';
 import { validateImportFieldDefinitions, validateImportRecordShape } from './swineImportValidation.ts';
 import { IMPORT_LIMITS, coerceImportValue, stableImportFingerprint } from '../utils/swineImportData.ts';
-import { persistSwineImportBatch, permanentlyDeleteArchivedSwineRecord, SwinePermanentDeleteError, wasSwinePermanentlyDeleted } from '../db/swine.ts';
+import { findExistingLegacyRefs, persistSwineImportBatch, permanentlyDeleteArchivedSwineRecord, SwinePermanentDeleteError, wasSwinePermanentlyDeleted } from '../db/swine.ts';
 import { farmerIdentity } from '../utils/farmerIdentity.ts';
 import { authorizeMessagePayload } from './messageAuthorization.ts';
 import { normalizeBiosecurityAudits, scopeBiosecurityItems } from './biosecurityValidation.ts';
@@ -2102,8 +2102,16 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
       const failures: {index:number; reason:string; duplicate?:boolean}[] = [];
       const skipped: number[] = [];
       const seenTags = new Set<string>(), seenIds = new Set<string>(), seenRows = new Set<string>();
+      const legacyRefOf = (record: any) => typeof record?.notes === 'string' ? record.notes.match(/\[legacy:[A-Za-z0-9_-]{1,80}#\d{1,5}\]/)?.[0] : undefined;
+      const importedLegacyRefs = duplicateHandling === 'rename' ? new Set<string>() : await findExistingLegacyRefs(records.map(legacyRefOf).filter(Boolean) as string[]);
       for (let index = 0; index < records.length; index++) {
         const record = records[index];
+        const legacyRef = legacyRefOf(record);
+        if (legacyRef && importedLegacyRefs.has(legacyRef)) {
+          if (duplicateHandling === 'error') failures.push({index, reason:'Already imported from this backup.', duplicate:true});
+          else skipped.push(index);
+          continue;
+        }
         try {
           validateImportRecordShape(record);
           validateSwineMutation(record);

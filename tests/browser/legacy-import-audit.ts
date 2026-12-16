@@ -1,0 +1,24 @@
+import { chromium } from '@playwright/test';
+import { fixture } from './support/sessionFixture';
+// Usage: node --import tsx tests/browser/legacy-import-audit.ts <backup.json> [baseUrl]
+const file = process.argv[2];
+const base = process.argv[3] || 'http://127.0.0.1:4173';
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
+const page = await (await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1366, height: 900 } })).newPage();
+await page.addInitScript('window.__name=(f)=>f;');
+await fixture(page, 'admin');
+const errors: string[] = [];
+page.on('pageerror', error => errors.push(error.message));
+await page.goto(`${base}/records`);
+await page.getByText('More actions').first().click();
+await page.getByText('Import JSON / Records File').click();
+await page.locator('input[type=file]').first().setInputFiles(file);
+await page.getByText('Backup converted').waitFor({ timeout: 30000 });
+console.log('notice:', await page.getByRole('status').filter({ hasText: 'Backup converted' }).innerText());
+await page.screenshot({ path: '/home/claude/bk/legacy-mapping.png' });
+const next = page.getByRole('button', { name: /validat|next|proceed|continue/i }).last();
+await next.click();
+await page.waitForTimeout(2500);
+await page.screenshot({ path: '/home/claude/bk/legacy-validation.png' });
+console.log('page errors:', errors);
+await browser.close();
