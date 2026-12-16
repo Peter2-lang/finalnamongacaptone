@@ -4,6 +4,7 @@ import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText'
 import 'leaflet/dist/leaflet.css';
 import {escapeHtml} from '../../utils/exportEncoding';
 import { MapNavigationControls } from './MapNavigationControls';
+import type { LiveFix } from '../../hooks/useLiveLocation';
 import { useApiSettings } from '../../services/apiSettings.ts';
 import React, { Component, Suspense, lazy, useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import {
@@ -191,6 +192,10 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
   const heatmapLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const droppedPinMarkerRef = useRef<L.Marker | null>(null);
   const droppedPinLayerRef = useRef<L.LayerGroup | null>(null);
+  // Live "you are here" GPS marker and accuracy circle; the map follows it until the user drags.
+  const liveDotRef = useRef<L.CircleMarker | null>(null);
+  const liveAccuracyRef = useRef<L.Circle | null>(null);
+  const followLiveRef = useRef(false);
 
   // Manual Pin Mode state
   const [isManualPinMode, setIsManualPinMode] = useState<boolean>(initialManualPinMode || isLocationPicker);
@@ -468,6 +473,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
     map.on('zoomend', () => {
       setCurrentZoom(map.getZoom());
     });
+    map.on('dragstart', () => { followLiveRef.current = false; });
 
     const placeManualPin = (e: { latlng: L.LatLng | {lat: number; lng: number} }) => {
       // Viewing clicks must never invoke the registration callback.
@@ -510,7 +516,50 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
       container.removeEventListener('click', capturePinClick, true);
       map.remove();
       mapInstanceRef.current = null;
+      liveDotRef.current = null;
+      liveAccuracyRef.current = null;
     };
+  }, []);
+
+  const showLivePosition = useCallback((fix: LiveFix | null) => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    if (!fix) {
+      liveDotRef.current?.remove();
+      liveAccuracyRef.current?.remove();
+      liveDotRef.current = null;
+      liveAccuracyRef.current = null;
+      followLiveRef.current = false;
+      return;
+    }
+    const at: L.LatLngExpression = [fix.latitude, fix.longitude];
+    // interactive:false keeps map clicks (pin placement) working through the marker.
+    if (!liveAccuracyRef.current) {
+      liveAccuracyRef.current = L.circle(at, { radius: fix.accuracy, color: '#0284c7', weight: 1, fillColor: '#38bdf8', fillOpacity: 0.15, interactive: false }).addTo(map);
+    } else {
+      liveAccuracyRef.current.setLatLng(at).setRadius(fix.accuracy);
+    }
+    if (!liveDotRef.current) {
+      liveDotRef.current = L.circleMarker(at, { radius: 8, color: '#ffffff', weight: 3, fillColor: '#0284c7', fillOpacity: 1, interactive: false, className: 'live-gps-dot' }).addTo(map);
+    } else {
+      liveDotRef.current.setLatLng(at);
+    }
+    liveDotRef.current.bringToFront();
+    if (followLiveRef.current) map.panTo(at, { animate: true, duration: 0.5 });
+  }, []);
+
+  const centreOnLivePosition = useCallback((lat: number, lng: number) => {
+    followLiveRef.current = true;
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    map.setView([lat, lng], Math.max(map.getZoom(), 17), { animate: true });
+  }, []);
+
+  const pinAtLivePosition = useCallback((lat: number, lng: number) => {
+    const containingBarangay = findBarangayContainingPoint(lat, lng);
+    setDroppedPin({ lat, lng, barangay: containingBarangay || 'Outside configured barangay boundaries' });
+    setAccessWarning(containingBarangay ? null : 'Your current GPS position is outside configured barangay boundaries. Choose a location inside an official barangay.');
+    onPickLocationRef.current?.(lat, lng, containingBarangay);
   }, []);
 
   // Update Base Tile Layer when mode changes
@@ -1311,7 +1360,10 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
         onZoomIn={() => mapInstanceRef.current?.zoomIn(1, {animate: false})}
         onZoomOut={() => mapInstanceRef.current?.zoomOut(1, {animate: false})}
         onReset={() => mapInstanceRef.current?.setView([10.4015, 125.195], 13, {animate: false})}
-        onLocate={(lat, lng) => mapInstanceRef.current?.setView([lat, lng], 16, {animate: false})}
+        onLocate={centreOnLivePosition}
+        onPosition={showLivePosition}
+        onUsePosition={isManualPinMode || isLocationPicker ? pinAtLivePosition : undefined}
+        autoStart
       />
       {/* Map Container */}
       <div ref={mapContainerRef} className="w-full h-full z-10" />

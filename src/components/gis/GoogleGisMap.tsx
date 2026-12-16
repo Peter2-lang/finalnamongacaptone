@@ -2,6 +2,7 @@ import { calculateSwineAge } from '../../utils/swineRegistryLogic';
 import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
 import { MapNavigationControls } from './MapNavigationControls';
+import type { LiveFix } from '../../hooks/useLiveLocation';
 import { useApiSettings } from '../../services/apiSettings.ts';
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import {
@@ -96,14 +97,36 @@ function MapCameraController({
   return null;
 }
 
-function GoogleMapNavigationControls() {
+function GoogleMapNavigationControls({ onUsePosition }: { onUsePosition?: (lat: number, lng: number) => void }) {
   const map = useMap();
-  return <MapNavigationControls
-    onZoomIn={() => map?.setZoom((map.getZoom() ?? 13) + 1)}
-    onZoomOut={() => map?.setZoom((map.getZoom() ?? 13) - 1)}
-    onReset={() => {map?.setCenter({lat:10.4015,lng:125.195});map?.setZoom(13);}}
-    onLocate={(lat,lng) => {map?.setCenter({lat,lng});map?.setZoom(16);}}
-  />;
+  const [live, setLive] = useState<LiveFix | null>(null);
+  const followRef = useRef(false);
+  useEffect(() => {
+    if (!map) return;
+    const listener = map.addListener('dragstart', () => { followRef.current = false; });
+    return () => listener.remove();
+  }, [map]);
+  return <>
+    <MapNavigationControls
+      onZoomIn={() => map?.setZoom((map.getZoom() ?? 13) + 1)}
+      onZoomOut={() => map?.setZoom((map.getZoom() ?? 13) - 1)}
+      onReset={() => {map?.setCenter({lat:10.4015,lng:125.195});map?.setZoom(13);}}
+      onLocate={(lat,lng) => {followRef.current = true; map?.setCenter({lat,lng}); map?.setZoom(Math.max(map.getZoom() ?? 13, 17));}}
+      onPosition={fix => {
+        setLive(fix);
+        if (fix && followRef.current) map?.panTo({ lat: fix.latitude, lng: fix.longitude });
+        if (!fix) followRef.current = false;
+      }}
+      onUsePosition={onUsePosition}
+      autoStart
+    />
+    {live && <>
+      <Circle center={{ lat: live.latitude, lng: live.longitude }} radius={live.accuracy} strokeColor="#0284c7" strokeWeight={1} fillColor="#38bdf8" fillOpacity={0.15} clickable={false} />
+      <AdvancedMarker position={{ lat: live.latitude, lng: live.longitude }} zIndex={6000} clickable={false}>
+        <div aria-label="Your live location" className="live-gps-dot-google" />
+      </AdvancedMarker>
+    </>}
+  </>;
 }
 
 // Guard component that safely renders map overlays ONLY after the Google Maps API and Map instance are fully initialized
@@ -835,7 +858,14 @@ export const GoogleGisMap: React.FC<GoogleGisMapProps> = ({
           options={{ draggableCursor: isManualPinMode || isLocationPicker ? 'crosshair' : undefined, disableDoubleClickZoom: isManualPinMode || isLocationPicker }}
         >
           <MapCameraController targetCenter={targetCenter} targetZoom={targetZoom} manualPinActive={isManualPinMode || isLocationPicker} />
-          <GoogleMapNavigationControls />
+          <GoogleMapNavigationControls onUsePosition={isManualPinMode || isLocationPicker ? (lat, lng) => {
+            setPickedPoint({ lat, lng });
+            if (onPickLocation) {
+              const containingBarangay = findBarangayContainingPoint(lat, lng);
+              setAccessWarning(containingBarangay ? null : 'Your current GPS position is outside configured barangay boundaries. Choose a location inside an official barangay.');
+              onPickLocation(lat, lng, containingBarangay);
+            }
+          } : undefined} />
           {pickedPoint && <AdvancedMarker position={pickedPoint} zIndex={5000}>
             <div aria-label={translateInterfaceText("Selected GPS location")} style={{ transform: 'translate(-50%, -100%)', fontSize: 28, filter: 'drop-shadow(0 2px 4px rgba(0,0,0,.5))' }}>📍</div>
           </AdvancedMarker>}
