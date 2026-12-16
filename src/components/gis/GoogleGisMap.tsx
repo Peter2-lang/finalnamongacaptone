@@ -505,61 +505,67 @@ export const GoogleGisMap: React.FC<GoogleGisMapProps> = ({
     <div className="relative w-full h-[min(66dvh,720px)] min-h-[320px] overflow-hidden rounded-2xl border border-stone-200 bg-stone-900 shadow-xl select-none md:h-[min(76dvh,900px)] 2xl:h-[min(82dvh,1100px)]">
       {/* Top Warning Banner for Access Control */}
       {accessWarning && (
-        <div className="absolute top-4 left-1/2 transform -translate-x-1/2 z-50 bg-rose-600/95 text-white px-5 py-2.5 rounded-xl shadow-2xl flex items-center gap-3 backdrop-blur-md border border-rose-300 animate-bounce text-sm font-semibold">
+        <div role="alert" className="absolute inset-x-2 top-2 z-50 mx-auto flex max-w-xl items-start gap-2 rounded-xl border border-rose-300 bg-rose-600/95 px-3 py-2 text-xs font-semibold text-white shadow-2xl backdrop-blur-md sm:text-sm">
           <AlertTriangle className="w-5 h-5 text-amber-200 flex-shrink-0" />
           <span>{<LocalizedFeedback value={accessWarning} />}</span>
           <button
+            type="button"
+            aria-label="Dismiss warning"
             onClick={() => setAccessWarning(null)}
-            className="ml-2 hover:opacity-80 p-0.5 rounded cursor-pointer"
+            className="ml-auto shrink-0 hover:opacity-80 p-0.5 rounded cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
+      {/* Top bar: badge, search and tools flow without overlapping on phones; one row on wide screens. */}
+      <div className="pointer-events-none absolute inset-x-2 top-2 z-30 flex flex-col gap-1.5 lg:flex-row lg:items-start lg:justify-between lg:gap-3">
       {/* Role / Assigned Barangay Indicator Badge */}
-      <div className="absolute top-3 left-3 z-30 flex items-center gap-2">
-        <div className="bg-stone-900/90 text-white px-3 py-1.5 rounded-xl border border-stone-700 shadow-md backdrop-blur-md flex items-center gap-2 text-xs">
+      <div className="pointer-events-auto flex min-w-0 items-center self-start">
+        <div className="flex h-9 min-w-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-stone-700 bg-stone-900/90 px-2.5 text-[11px] text-white shadow-md backdrop-blur-md sm:text-xs">
           {isFocal ? (
             <>
-              <Lock className="w-3.5 h-3.5 text-amber-400" />
-              <span className="text-stone-400">Focal Account:</span>
-              <span className="font-bold text-emerald-400">Brgy. {authorizedBarangayName}</span>
-              <span className="text-[10px] bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded border border-amber-500/30">
+              <Lock className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+              <span className="hidden text-stone-400 sm:inline">Focal Account:</span>
+              <span className="truncate font-bold text-emerald-400">Brgy. {authorizedBarangayName}</span>
+              <span className="hidden shrink-0 rounded border border-amber-500/30 bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300 sm:inline">
                 RESTRICTED ACCESS
               </span>
             </>
           ) : (
             <>
-              <Shield className="w-3.5 h-3.5 text-blue-400" />
-              <span className="text-stone-400">Admin Mode:</span>
-              <span className="font-bold text-white">Full Municipality Access (40 Barangays)</span>
+              <Shield className="w-3.5 h-3.5 shrink-0 text-blue-400" />
+              <span className="text-stone-400">Admin<span className="hidden sm:inline"> Mode</span>:</span>
+              <span className="truncate font-bold text-white"><span className="2xl:hidden">All 40 barangays</span><span className="hidden 2xl:inline">Full Municipality Access (40 Barangays)</span></span>
             </>
           )}
         </div>
       </div>
 
-      {/* Top Right Controls & Search */}
-      <div className="absolute top-12 md:top-3 right-3 z-30 flex max-w-[calc(100%-1.5rem)] flex-wrap justify-end items-center gap-2">
+      {/* Search & tools */}
+      <div className="pointer-events-auto flex min-w-0 flex-wrap items-center justify-start gap-1.5 sm:justify-end lg:max-w-[78%]">
         {onPickLocation && currentRole !== 'agent' && currentRole !== 'landing' && (
           <button type="button" onClick={() => setIsManualPinMode(value => !value)} aria-pressed={isManualPinMode}
-            className={`px-3 py-1.5 rounded-xl border shadow-md backdrop-blur-md flex items-center gap-1.5 text-xs font-semibold ${isManualPinMode ? 'bg-emerald-600 text-white border-emerald-500' : 'bg-stone-900/90 text-stone-200 border-stone-700 hover:bg-stone-800'}`}>
-            <MapPin className="w-3.5 h-3.5" />{isManualPinMode ? translateInterfaceText("Pin Mode Active") : translateInterfaceText("Select Location for Registration")}
+            aria-label={isManualPinMode ? translateInterfaceText("Pin Mode Active") : translateInterfaceText("Select Location for Registration")}
+            className={`h-9 min-w-9 px-2 sm:px-2.5 rounded-xl border shadow-md backdrop-blur-md inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition cursor-pointer ${isManualPinMode ? 'bg-emerald-600 text-white border-emerald-500' : 'bg-stone-900/90 text-stone-200 border-stone-700 hover:bg-stone-800'}`}>
+            <MapPin className="w-4 h-4 shrink-0" /><span className="hidden xl:inline">{isManualPinMode ? translateInterfaceText("Pin Mode Active") : translateInterfaceText("Select Location for Registration")}</span>
           </button>
         )}
         {/* Search Bar */}
-        <div className="relative">
-          <div className="flex items-center bg-stone-900/90 border border-stone-700 rounded-xl px-2.5 py-1.5 shadow-md backdrop-blur-md text-xs text-white">
-            <Search className="w-3.5 h-3.5 text-stone-400 mr-1.5" />
+        <div className="relative min-w-0 basis-full sm:basis-auto order-first sm:order-none">
+          <div className="flex h-9 items-center bg-stone-900/90 border border-stone-700 rounded-xl px-2.5 shadow-md backdrop-blur-md text-xs text-white">
+            <Search className="w-3.5 h-3.5 shrink-0 text-stone-400 mr-1.5" />
             <input
               type="text"
               placeholder={isFocal ? `Search Brgy. ${authorizedBarangayName}...` : translateInterfaceText("Search barangay or swine...")}
               value={searchTerm}
               onChange={e => setSearchTerm(e.target.value)}
-              className="bg-transparent text-white placeholder-stone-400 outline-none w-36 md:w-56 text-xs"
+              aria-label={translateInterfaceText("Search barangay or swine...")}
+              className="min-w-0 flex-1 bg-transparent text-white placeholder-stone-400 outline-none sm:w-44 xl:w-56 text-xs"
             />
             {searchTerm && (
-              <button onClick={() => setSearchTerm('')} className="text-stone-400 hover:text-white">
+              <button type="button" aria-label="Clear search" onClick={() => setSearchTerm('')} className="text-stone-400 hover:text-white">
                 <X className="w-3 h-3" />
               </button>
             )}
@@ -567,7 +573,7 @@ export const GoogleGisMap: React.FC<GoogleGisMapProps> = ({
 
           {/* Search Results Dropdown */}
           {searchResults.length > 0 && (
-            <div className="absolute top-full mt-1 right-0 w-64 bg-stone-900/95 border border-stone-700 rounded-xl shadow-2xl p-1.5 z-40 backdrop-blur-md">
+            <div className="absolute top-full mt-1 right-0 w-full sm:w-64 bg-stone-900/95 border border-stone-700 rounded-xl shadow-2xl p-1.5 z-40 backdrop-blur-md">
               {searchResults.map((res, idx) => (
                 <button
                   key={idx}
@@ -595,36 +601,45 @@ export const GoogleGisMap: React.FC<GoogleGisMapProps> = ({
 
         {/* Filters Toggle Button */}
         <button
+          type="button"
+          aria-expanded={isFilterPanelOpen}
+          aria-label="Filters"
           onClick={() => setIsFilterPanelOpen(!isFilterPanelOpen)}
-          className={`px-3 py-1.5 rounded-xl border shadow-md backdrop-blur-md flex items-center gap-1.5 text-xs font-semibold transition cursor-pointer ${
+          className={`h-9 min-w-9 px-2 sm:px-2.5 rounded-xl border shadow-md backdrop-blur-md inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition cursor-pointer ${
             isFilterPanelOpen
               ? 'bg-emerald-600 text-white border-emerald-500'
               : 'bg-stone-900/90 text-stone-200 border-stone-700 hover:bg-stone-800'
           }`}
         >
-          <Layers className="w-3.5 h-3.5" />
-          <span><InterfaceText source="Filters" /></span>
+          <Layers className="w-4 h-4 shrink-0" />
+          <span className="hidden xl:inline"><InterfaceText source="Filters" /></span>
         </button>
 
         {/* Map Type Toggle */}
-        <div className="flex bg-stone-900/90 border border-stone-700 rounded-xl p-0.5 shadow-md backdrop-blur-md text-xs">
+        <div role="group" aria-label="Base map" className="flex h-9 items-center bg-stone-900/90 border border-stone-700 rounded-xl p-0.5 shadow-md backdrop-blur-md text-xs">
           <button
+            type="button"
+            aria-pressed={mapType === 'hybrid'}
             onClick={() => setMapType('hybrid')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+            className={`h-8 px-2 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-medium transition cursor-pointer ${
               mapType === 'hybrid' ? 'bg-emerald-600 text-white' : 'text-stone-300 hover:text-white'
             }`}
-          ><InterfaceText source="Satellite" /></button>
+          ><span className="sm:hidden">Sat</span><span className="hidden sm:inline"><InterfaceText source="Satellite" /></span></button>
           <button
+            type="button"
+            aria-pressed={mapType === 'roadmap'}
             onClick={() => setMapType('roadmap')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+            className={`h-8 px-2 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-medium transition cursor-pointer ${
               mapType === 'roadmap' ? 'bg-emerald-600 text-white' : 'text-stone-300 hover:text-white'
             }`}
           >
             Roads
           </button>
           <button
+            type="button"
+            aria-pressed={mapType === 'terrain'}
             onClick={() => setMapType('terrain')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+            className={`h-8 px-2 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-medium transition cursor-pointer ${
               mapType === 'terrain' ? 'bg-emerald-600 text-white' : 'text-stone-300 hover:text-white'
             }`}
           >
@@ -635,19 +650,28 @@ export const GoogleGisMap: React.FC<GoogleGisMapProps> = ({
         {/* Fallback to Leaflet Button */}
         {onSwitchToLeaflet && (
           <button
+            type="button"
+            aria-label="Switch to the offline-ready map"
             onClick={onSwitchToLeaflet}
-            className="bg-stone-900/90 hover:bg-stone-800 text-stone-300 border border-stone-700 px-2.5 py-1.5 rounded-xl shadow-md backdrop-blur-md text-xs font-medium flex items-center gap-1 cursor-pointer transition"
+            className="h-9 min-w-9 px-2 sm:px-2.5 rounded-xl border shadow-md backdrop-blur-md inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition cursor-pointer bg-stone-900/90 hover:bg-stone-800 text-stone-300 border-stone-700"
             title="Switch to Offline-Ready Leaflet Map"
           >
-            <Activity className="w-3.5 h-3.5 text-amber-400" />
-            <span className="hidden md:inline">Leaflet</span>
+            <Activity className="w-4 h-4 shrink-0 text-amber-400" />
+            <span className="hidden xl:inline">Leaflet</span>
           </button>
         )}
+        {!isLegendOpen && (
+          <button type="button" onClick={() => setIsLegendOpen(true)} aria-label="Show map legend" title="Show map legend"
+            className="h-9 min-w-9 px-2 sm:px-2.5 rounded-xl border shadow-md backdrop-blur-md inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition cursor-pointer bg-stone-900/90 hover:bg-stone-800 text-stone-300 border-stone-700">
+            <Eye className="w-4 h-4 shrink-0" /><span className="hidden 2xl:inline">Legend</span>
+          </button>
+        )}
+      </div>
       </div>
 
       {/* Filter & Layer Drawer Panel */}
       {isFilterPanelOpen && (
-        <div className="absolute top-14 right-3 z-40 w-80 bg-stone-900/95 border border-stone-700 rounded-2xl p-4 shadow-2xl backdrop-blur-md text-white text-xs space-y-3.5 max-h-[80vh] overflow-y-auto">
+        <div role="dialog" aria-label="GIS layer and record filters" className="absolute inset-2 z-50 overflow-y-auto overscroll-contain bg-stone-900/97 border border-stone-700 rounded-2xl p-4 shadow-2xl backdrop-blur-md text-white text-xs space-y-3.5 sm:inset-auto sm:top-14 sm:right-3 sm:w-80 sm:max-h-[calc(100%-4.5rem)]">
           <div className="flex items-center justify-between pb-2 border-b border-stone-800">
             <h3 className="font-bold text-sm text-emerald-400 flex items-center gap-1.5">
               <Layers className="w-4 h-4" /> GIS Layer & Record Filters
@@ -1118,7 +1142,7 @@ export const GoogleGisMap: React.FC<GoogleGisMapProps> = ({
 
       {/* Selected Barangay Live Livestock Stats Card (Admin & Focal Inspector) */}
       {selectedBarangayData && (
-        <div className="absolute bottom-4 left-4 z-30 w-84 bg-stone-900/95 border border-stone-700 rounded-2xl p-4 shadow-2xl backdrop-blur-md text-white text-xs max-h-[85vh] overflow-y-auto">
+        <div className="absolute inset-x-2 bottom-2 z-[45] max-h-[60%] overflow-y-auto md:inset-x-auto md:left-14 md:bottom-4 md:w-84 md:max-h-[calc(100%-10rem)] bg-stone-900/95 border border-stone-700 rounded-2xl p-4 shadow-2xl backdrop-blur-md text-white text-xs">
           <div className="flex items-center justify-between pb-2 border-b border-stone-800">
             <div>
               <h4 className="font-bold text-sm text-emerald-400 flex items-center gap-1.5">
@@ -1202,9 +1226,9 @@ export const GoogleGisMap: React.FC<GoogleGisMapProps> = ({
       )}
 
       {/* Map Legend (Permanent / Collapsible) */}
-      <div className="absolute bottom-4 right-4 z-30">
+      <div className="absolute bottom-10 right-2 z-30 sm:right-3 lg:bottom-12">
         {isLegendOpen ? (
-          <div className="bg-stone-900/95 border border-stone-700 rounded-2xl p-3 shadow-2xl backdrop-blur-md text-white text-xs w-64 space-y-2">
+          <div className="max-h-[min(22rem,calc(100dvh-12rem))] overflow-y-auto bg-stone-900/95 border border-stone-700 rounded-2xl p-3 shadow-2xl backdrop-blur-md text-white text-xs w-[min(16rem,calc(100vw-5rem))] space-y-2">
             <div className="flex items-center justify-between pb-1 border-b border-stone-800">
               <span className="font-bold text-[11px] text-stone-300 uppercase tracking-wider">GIS Map Legend</span>
               <button type="button" aria-label="Close map legend" onClick={() => setIsLegendOpen(false)} className="text-stone-400 hover:text-white">
@@ -1268,14 +1292,7 @@ export const GoogleGisMap: React.FC<GoogleGisMapProps> = ({
               )}
             </div>
           </div>
-        ) : (
-          <button
-            onClick={() => setIsLegendOpen(true)}
-            className="bg-stone-900/90 hover:bg-stone-800 text-stone-300 border border-stone-700 px-3 py-1.5 rounded-xl shadow-md backdrop-blur-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
-          >
-            <Eye className="w-3.5 h-3.5" /> Show Legend
-          </button>
-        )}
+        ) : null}
       </div>
     </div>
   );

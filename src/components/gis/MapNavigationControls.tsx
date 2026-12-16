@@ -55,25 +55,25 @@ export function MapNavigationControls({ onZoomIn, onZoomOut, onReset, onLocate, 
   };
 
   const LocateIcon = isTracking ? LocateFixed : Navigation;
-  return <div data-gis-print-controls className="absolute left-3 bottom-4 md:bottom-auto md:top-16 z-40 flex flex-col gap-1" onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
+  return <div data-gis-print-controls className="absolute left-2 bottom-11 z-40 flex flex-col gap-1.5 lg:left-3 lg:bottom-auto lg:top-14" onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
     {[
       { label: 'Zoom In (+)', Icon: ZoomIn, action: onZoomIn },
       { label: 'Zoom Out (−)', Icon: ZoomOut, action: onZoomOut },
       { label: 'Reset View', Icon: RotateCcw, action: onReset },
-    ].map(({ label, Icon, action }) => <button key={label} type="button" title={label} aria-label={label} onClick={action} className="p-2 rounded-xl border border-stone-700 bg-stone-900/90 text-stone-200 hover:bg-stone-800 shadow-md cursor-pointer"><Icon className="w-4 h-4" /></button>)}
+    ].map(({ label, Icon, action }) => <button key={label} type="button" title={label} aria-label={label} onClick={action} className="flex h-9 w-9 items-center justify-center rounded-xl border border-stone-700 bg-stone-900/90 text-stone-200 hover:bg-stone-800 shadow-md cursor-pointer"><Icon className="w-4 h-4" /></button>)}
     <button
       type="button"
       title={isTracking ? 'Centre on my live location' : 'Locate me (live GPS)'}
       aria-label={isTracking ? 'Centre on my live location' : 'Locate me (live GPS)'}
       aria-pressed={isTracking}
       onClick={locate}
-      className={`p-2 rounded-xl border shadow-md cursor-pointer ${isTracking ? 'border-sky-400 bg-sky-600 text-white hover:bg-sky-500' : 'border-stone-700 bg-stone-900/90 text-stone-200 hover:bg-stone-800'}`}
+      className={`flex h-9 w-9 items-center justify-center rounded-xl border shadow-md cursor-pointer ${isTracking ? 'border-sky-400 bg-sky-600 text-white hover:bg-sky-500' : 'border-stone-700 bg-stone-900/90 text-stone-200 hover:bg-stone-800'}`}
     >
       <LocateIcon className={`w-4 h-4 ${status === 'searching' ? 'animate-pulse' : ''}`} />
     </button>
 
     {(isTracking || error) && (
-      <div role="status" aria-live="polite" className="absolute left-11 bottom-0 md:bottom-auto md:top-[7.5rem] w-60 rounded-xl border border-stone-700 bg-stone-900/95 p-2.5 text-xs text-white shadow-xl">
+      <div role="status" aria-live="polite" className="absolute left-11 bottom-0 lg:bottom-auto lg:top-[8.25rem] w-[min(15rem,calc(100vw-5rem))] rounded-xl border border-stone-700 bg-stone-900/95 p-2.5 text-xs text-white shadow-xl">
         <div className="flex items-start justify-between gap-2">
           <p className="font-bold">
             {status === 'searching' && 'Getting your GPS position…'}
