@@ -16,7 +16,9 @@ DECLARE
   t text;
 BEGIN
   -- (1) Replace loose FOR ALL barangay policies with read-only barangay scope.
-  FOREACH t IN ARRAY ARRAY['farmers', 'certificates', 'monitoring_records', 'monitoring_photos', 'mortality_records', 'registry_field_values']
+  -- swine_records is included: some databases never received the per-command policies from
+  -- 003/014, and the browser's realtime subscription on swine_records needs barangay-scoped SELECT.
+  FOREACH t IN ARRAY ARRAY['swine_records', 'farmers', 'certificates', 'monitoring_records', 'monitoring_photos', 'mortality_records', 'registry_field_values']
   LOOP
     IF to_regclass('public.' || t) IS NOT NULL THEN
       EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', t || '_barangay_scope', t);
@@ -32,11 +34,6 @@ BEGIN
       END IF;
     END IF;
   END LOOP;
-
-  -- swine_records already has per-command policies from 003/014/20261118; only remove the loose one.
-  IF to_regclass('public.swine_records') IS NOT NULL THEN
-    DROP POLICY IF EXISTS "swine_records_barangay_scope" ON public.swine_records;
-  END IF;
 
   -- (2) Audit log: SELECT for admins only (policy from 003); no direct writes by app users.
   IF to_regclass('public.audit_logs') IS NOT NULL THEN
