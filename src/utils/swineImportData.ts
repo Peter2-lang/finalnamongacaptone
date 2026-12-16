@@ -67,6 +67,42 @@ export function validIsoDate(value: string): boolean {
   const date = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
+const MONTH_NAMES = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+const pad = (n: number) => String(n).padStart(2, '0');
+const isoOf = (y: number, m: number, d: number) => `${y}-${pad(m)}-${pad(d)}`;
+/** Spreadsheet Date cells are midnight local time; keep that calendar day. */
+function localIsoDate(date: Date): string {
+  return isoOf(date.getFullYear(), date.getMonth() + 1, date.getDate());
+}
+/**
+ * Accepts the date styles found in barangay and DA lists: 2026-12-10, 2026/12/10, 12/10/2026 and
+ * 12-10-2026 (month first, the Philippine convention; day first when the first number is above 12),
+ * "Dec 10, 2026", "10 December 2026" and Excel serial numbers. Returns '' when unrecognised.
+ */
+export function parseFlexibleDate(text: string): string {
+  const value = text.trim().replace(/\s+/g, ' ');
+  if (!value) return '';
+  let m = value.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+  if (m) return isoOf(+m[1], +m[2], +m[3]);
+  m = value.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})$/);
+  if (m) {
+    let [a, b] = [+m[1], +m[2]];
+    const year = m[3].length === 2 ? 2000 + +m[3] : +m[3];
+    if (a > 12 && b <= 12) [a, b] = [b, a];
+    return isoOf(year, a, b);
+  }
+  m = value.match(/^([a-z]+)\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})$/i);
+  if (m && MONTH_NAMES.indexOf(m[1].slice(0, 3).toLowerCase()) >= 0) return isoOf(+m[3], MONTH_NAMES.indexOf(m[1].slice(0, 3).toLowerCase()) + 1, +m[2]);
+  m = value.match(/^(\d{1,2})(?:st|nd|rd|th)? (?:day of )?([a-z]+)\.?,? (\d{4})$/i);
+  if (m && MONTH_NAMES.indexOf(m[2].slice(0, 3).toLowerCase()) >= 0) return isoOf(+m[3], MONTH_NAMES.indexOf(m[2].slice(0, 3).toLowerCase()) + 1, +m[1]);
+  if (/^\d{5}(\.\d+)?$/.test(value)) {
+    // Excel serial date (days since 1899-12-30).
+    const date = new Date(Date.UTC(1899, 11, 30) + Math.floor(Number(value)) * 86400000);
+    return isoOf(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
+  }
+  return '';
+}
+
 export function coerceImportValue(value: any, type: RegistryFieldType): any {
   if (value === undefined || value === null || value === '') return value;
   if (type === 'number') {
@@ -81,8 +117,8 @@ export function coerceImportValue(value: any, type: RegistryFieldType): any {
     throw new Error('must be true/false or yes/no');
   }
   if (type === 'date') {
-    const text = value instanceof Date ? value.toISOString().slice(0,10) : String(value).trim();
-    if (!validIsoDate(text)) throw new Error('must be a valid YYYY-MM-DD date');
+    const text = value instanceof Date ? localIsoDate(value) : parseFlexibleDate(String(value).trim());
+    if (!text || !validIsoDate(text)) throw new Error('must be a date such as 2026-12-10, 12/10/2026 or Dec 10, 2026');
     return text;
   }
   // Preserve source values for text/mixed JSON fields, including false and zero.

@@ -88,7 +88,10 @@ export const CORE_SWINE_FIELDS: CoreFieldDef[] = [
     aliases: [
       'farmer name', 'farmer', 'raiser', 'owner', 'farmer_name', 'farmer full name',
       'raiser name', 'pet owner', 'breeder', 'producer', 'hog raiser', 'full name',
-      'pangalan', 'ngalan'
+      'pangalan', 'ngalan', 'name', 'name of farmer', 'farmers name', 'name of raiser',
+      'raisers name', 'name of owner', 'owners name', 'name of hog raiser', 'complete name',
+      'name of beneficiary', 'beneficiary', 'ngalan sa mag uuma', 'ngalan sa tag iya',
+      'ngalan sa nag alima', 'pangalan ng magsasaka', 'pangalan ng may ari', 'magbababoy'
     ],
     type: 'text',
     required: true,
@@ -102,7 +105,7 @@ export const CORE_SWINE_FIELDS: CoreFieldDef[] = [
     labelFil: 'Lokasyon ng Barangay',
     aliases: [
       'barangay', 'brgy', 'bgy', 'location', 'assigned barangay',
-      'barangay location', 'village', 'lokasyon'
+      'barangay location', 'village', 'lokasyon', 'barangay name', 'brgy name', 'name of barangay'
     ],
     type: 'barangay_select',
     required: true,
@@ -117,7 +120,9 @@ export const CORE_SWINE_FIELDS: CoreFieldDef[] = [
     aliases: [
       'contact', 'farmer contact', 'contact number', 'phone', 'cellphone',
       'mobile', 'mobile number', 'tel', 'telephone', 'farmer_contact',
-      'contact_number', 'phone number', 'numero'
+      'contact_number', 'phone number', 'numero', 'contact no', 'contact nos', 'cp no', 'cp number',
+      'cellphone number', 'cellphone no', 'cell no', 'cell number', 'mobile no', 'phone no', 'tel no',
+      'contact details', 'numero sa cellphone', 'numero sa telepono'
     ],
     type: 'phone',
     required: false,
@@ -136,6 +141,35 @@ export const CORE_SWINE_FIELDS: CoreFieldDef[] = [
     type: 'text',
     required: false,
     helpText: 'Name of the farm or piggery operation',
+  },
+  {
+    key: 'farmer_address',
+    label: 'Farmer Address / Purok',
+    labelEn: 'Farmer Address / Purok',
+    labelCeb: 'Puy-anan / Purok',
+    labelFil: 'Tirahan / Purok',
+    aliases: [
+      'address', 'farmer address', 'purok', 'sitio', 'purok sitio', 'sitio purok', 'home address',
+      'residential address', 'residence', 'street', 'zone', 'puy anan', 'tirahan', 'farmer_address'
+    ],
+    type: 'text',
+    required: false,
+    helpText: 'Purok / sitio or street address of the raiser',
+  },
+  {
+    key: 'head_count',
+    label: 'Number of Heads (creates one record per pig)',
+    labelEn: 'Number of Heads',
+    labelCeb: 'Kadaghanon sa Baboy',
+    labelFil: 'Bilang ng Baboy',
+    aliases: [
+      'heads', 'head', 'no of heads', 'number of heads', 'head count', 'headcount', 'number of pigs',
+      'no of pigs', 'pigs', 'no of swine', 'number of swine', 'total heads', 'quantity', 'qty',
+      'kadaghanon', 'kadaghanon sa baboy', 'pila ka baboy', 'bilang ng baboy', 'head_count'
+    ],
+    type: 'number',
+    required: false,
+    helpText: 'Rows with more than one head are expanded into one swine record per head',
   },
   {
     key: 'birth_date',
@@ -344,6 +378,28 @@ export function normalizeHeader(header: string): string {
     .replace(/[\-_]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+const HEADER_STOPWORDS = new Set(['of', 'the', 'sa', 'ng', 'na', 'nga', 'mga', 'no', 'nos', 'number', 'num', 'nr', 's', 'and', 'or']);
+const HEADER_SYNONYMS: Record<string, string> = {
+  brgy: 'barangay', bgy: 'barangay', barrio: 'barangay',
+  cellphone: 'contact', cell: 'contact', cp: 'contact', mobile: 'contact', phone: 'contact', tel: 'contact', telephone: 'contact', telepono: 'contact', numero: 'contact',
+  raiser: 'farmer', owner: 'farmer', magsasaka: 'farmer', uuma: 'farmer', mag: 'farmer', grower: 'farmer', beneficiary: 'farmer',
+  pangalan: 'name', ngalan: 'name', fullname: 'name',
+  birthdate: 'birth', birthday: 'birth', dob: 'birth', natawo: 'birth', kapanganakan: 'birth', born: 'birth',
+  pigs: 'heads', pig: 'heads', swine: 'heads', baboy: 'heads', head: 'heads', kadaghanon: 'heads', qty: 'heads', quantity: 'heads',
+  sex: 'gender', kasarian: 'gender',
+  lahi: 'breed',
+  wt: 'weight', timbang: 'weight', kgs: 'kg',
+};
+/** Token set used for loose header matching: "Name of Farmer" and "Farmer's Name" both become {farmer, name}. */
+export function canonicalHeaderTokens(header: string): string {
+  const tokens = normalizeHeader(header).replace(/'/g, '').split(/[\s/]+/)
+    .map(token => token.replace(/[^a-z0-9]/g, ''))
+    .filter(Boolean)
+    .map(token => HEADER_SYNONYMS[token] || token)
+    .filter(token => !HEADER_STOPWORDS.has(token));
+  return [...new Set(tokens)].sort().join(' ');
 }
 
 /**
@@ -623,6 +679,8 @@ export function analyzeImportColumns(
   });
 
   const mappings: ImportColumnMapping[] = [];
+  // A core field is filled by the first matching column; later look-alikes become their own fields.
+  const usedCoreKeys = new Set<string>();
 
   headers.forEach(rawHeader => {
     const norm = normalizeHeader(rawHeader);
@@ -631,9 +689,10 @@ export function analyzeImportColumns(
     const { type: detectedType, options: detectedOptions, warning: typeWarning } = detectDataTypeFromValues(allValues);
     const autoLabels = generateTranslatedLabels(rawHeader);
 
-    // 1. Attempt match against Core Swine Fields
+    // 1. Attempt match against Core Swine Fields (exact alias first, then loose token match)
     let matchedCore: CoreFieldDef | undefined;
     for (const cf of CORE_SWINE_FIELDS) {
+      if (usedCoreKeys.has(cf.key)) continue;
       if (cf.key === norm || cf.label.toLowerCase() === norm) {
         matchedCore = cf;
         break;
@@ -643,6 +702,34 @@ export function analyzeImportColumns(
         break;
       }
     }
+    if (!matchedCore) {
+      const canonical = canonicalHeaderTokens(rawHeader);
+      if (canonical) {
+        matchedCore = CORE_SWINE_FIELDS.find(cf => !usedCoreKeys.has(cf.key) &&
+          [cf.key, cf.label, ...cf.aliases].some(alias => canonicalHeaderTokens(alias) === canonical));
+      }
+    }
+    // Row-number columns ("No.", "#") carry no registry data.
+    if (!matchedCore && (/^(no|nos|row|row no|item|item no|seq|count)$/.test(norm.replace(/[.\s]+$/,'')) || rawHeader.trim() === '#')) {
+      mappings.push({
+        fileHeader: rawHeader, normalizedHeader: norm, targetFieldKey: `row_number_${mappings.length}`,
+        targetFieldLabel: `${rawHeader} (row number, not imported)`, matchStatus: 'ignored', isNewField: false,
+        detectedDataType: 'number', sampleValues, labelEn: rawHeader, labelCeb: rawHeader, labelFil: rawHeader,
+        isRequired: false, createField: false, searchable: false, filterable: false, sortable: false, exportable: false, printable: false,
+      });
+      return;
+    }
+    // Separate name parts are combined into the farmer name column instead of new fields.
+    if (!matchedCore && /^(last|first|middle|given|family|sur)\s*name$|^(surname|apelyido|middle initial|mi)$/.test(norm)) {
+      mappings.push({
+        fileHeader: rawHeader, normalizedHeader: norm, targetFieldKey: `name_part_${norm.replace(/\W+/g, '_')}`,
+        targetFieldLabel: `${rawHeader} (combined into Farmer Name)`, matchStatus: 'ignored', isNewField: false,
+        detectedDataType: 'text', sampleValues, labelEn: rawHeader, labelCeb: rawHeader, labelFil: rawHeader,
+        isRequired: false, createField: false, searchable: false, filterable: false, sortable: false, exportable: false, printable: false,
+      });
+      return;
+    }
+    if (matchedCore) usedCoreKeys.add(matchedCore.key);
 
     if (matchedCore) {
       mappings.push({
@@ -736,6 +823,94 @@ export function analyzeImportColumns(
   return mappings;
 }
 
+const SWINE_TYPE_WORDS: [RegExp, string][] = [
+  [/boar|barako|bulog|stud/, 'boar'],
+  [/gilt|dumalaga/, 'gilt'],
+  [/sow|inahin|anay|breeder|breeding|mother/, 'sow'],
+  [/suckling|pasuso|nursing/, 'suckling'],
+  [/wean|nawat/, 'weaner'],
+  [/piglet|biik|\bbik\b|kuyot|baktin/, 'piglet'],
+  [/grower|lumalaki|starter/, 'grower'],
+  [/finisher|fattening|fattener|fatten|patabaon|market|slaughter|lechon/, 'finisher'],
+];
+/** Maps registry wording ("Fattening", "Inahin", "Biik", "Swine - Breeding (Boar)") to the system's swine types. */
+export function normalizeImportSwineType(raw: string, fallback: string): string {
+  const text = raw.trim().toLowerCase();
+  if (['piglet','grower','finisher','sow','boar','gilt','suckling','weaner'].includes(text)) return text;
+  if (!text) return fallback;
+  return SWINE_TYPE_WORDS.find(([pattern]) => pattern.test(text))?.[1] || text;
+}
+/** M/F, Male/Female, Lalaki/Babae, Barrow; a sow or gilt is female and a boar male when sex is blank. */
+export function normalizeImportGender(raw: unknown, swineType?: string): 'male' | 'female' | 'castrated' | undefined {
+  const text = String(raw ?? '').trim().toLowerCase().replace(/\.$/, '');
+  if (/^(m|male|lalaki|laki|boar|barako)$/.test(text)) return 'male';
+  if (/^(f|female|babae|baye|sow|gilt|inahin)$/.test(text)) return 'female';
+  if (/castrat|barrow|kapon|capon/.test(text)) return 'castrated';
+  if (!text && (swineType === 'sow' || swineType === 'gilt')) return 'female';
+  if (!text && swineType === 'boar') return 'male';
+  return text ? (text as any) : undefined;
+}
+/** Excel drops the leading 0 of 09XX numbers; +63 / 63 prefixes become 0. Dashes and spaces are removed. */
+export function normalizeImportContact(raw: unknown): string {
+  const text = String(raw ?? '').trim();
+  if (!text) return '';
+  const digits = text.replace(/[^\d+]/g, '');
+  if (/^\+?63(9\d{9})$/.test(digits)) return `0${digits.replace(/^\+?63/, '')}`;
+  if (/^9\d{9}$/.test(digits)) return `0${digits}`;
+  if (/^09\d{9}$/.test(digits)) return digits;
+  return text;
+}
+/** "UPGRADED", "upgraded" and "Upgraded" are one breed; keeps short codes like F1. */
+export function normalizeImportBreed(raw: unknown): string {
+  const text = String(raw ?? '').replace(/\s+/g, ' ').trim();
+  if (!text) return '';
+  return text.toLowerCase().replace(/\b([a-z])([a-z]*)/g, (_, first: string, rest: string) => first.toUpperCase() + rest).replace(/\bF(\d)\b/gi, 'F$1');
+}
+
+const NAME_PART_HEADERS: Record<'first' | 'middle' | 'last', RegExp> = {
+  first: /^(first|given)\s*name$/,
+  middle: /^(middle\s*name|middle\s*initial|mi)$/,
+  last: /^(last|family|sur)\s*name$|^(surname|apelyido)$/,
+};
+/**
+ * Files that split the raiser name into First / Middle / Last columns get a combined
+ * "Farmer Name" column (only when no full-name column exists).
+ */
+export function combineNameColumns(headers: string[], rows: Record<string, any>[]): { headers: string[]; rows: Record<string, any>[]; combined: boolean } {
+  const find = (part: keyof typeof NAME_PART_HEADERS) => headers.find(header => NAME_PART_HEADERS[part].test(normalizeHeader(header)));
+  const first = find('first'), last = find('last'), middle = find('middle');
+  const farmerNameField = CORE_SWINE_FIELDS.find(field => field.key === 'farmer_name')!;
+  const hasFullName = headers.some(header => {
+    const canonical = canonicalHeaderTokens(header);
+    return [farmerNameField.key, ...farmerNameField.aliases].some(alias => normalizeHeader(alias) === normalizeHeader(header) || canonicalHeaderTokens(alias) === canonical);
+  });
+  if (!first || !last || hasFullName) return { headers, rows, combined: false };
+  const target = 'Farmer Name';
+  const clean = (value: unknown) => String(value ?? '').replace(/\s+/g, ' ').trim();
+  return {
+    combined: true,
+    headers: [target, ...headers],
+    rows: rows.map(row => {
+      const mid = clean(middle ? row[middle] : '');
+      const midText = mid.length === 1 ? `${mid}.` : mid;
+      return { [target]: [clean(row[first]), midText, clean(row[last])].filter(Boolean).join(' '), ...row };
+    }),
+  };
+}
+
+export const IMPORT_MAX_HEADS_PER_ROW = 500;
+/** Reads the mapped "Number of Heads" value: 1 when the column is absent or blank. */
+export function importHeadCount(rawRow: Record<string, any>, mappings: ImportColumnMapping[]): { heads: number; error?: string } {
+  const mapping = mappings.find(item => item.targetFieldKey === 'head_count' && item.matchStatus !== 'ignored');
+  if (!mapping) return { heads: 1 };
+  const value = rawRow[mapping.fileHeader];
+  if (value === undefined || value === null || String(value).trim() === '') return { heads: 1 };
+  const heads = Number(String(value).replace(/,/g, '').trim());
+  if (!Number.isInteger(heads) || heads < 1) return { heads: 0, error: 'Number of heads must be a whole number of at least 1.' };
+  if (heads > IMPORT_MAX_HEADS_PER_ROW) return { heads: 0, error: `Number of heads above ${IMPORT_MAX_HEADS_PER_ROW} in one row; check for a typo or split the row.` };
+  return { heads };
+}
+
 /**
  * Validates a single imported row against Hinunangan biosecurity, core database constraints, and custom fields
  */
@@ -809,16 +984,18 @@ export function validateImportRow(
   const age = calculateSwineAge(birthDate);
   const months = age.isValid ? age.totalMonths : core.age_months;
   const days = age.isValid ? age.totalDays : months !== undefined ? months * 30 : undefined;
-  const typeAliases: Record<string,string> = { 'breeding sow': 'sow', 'breeding boar': 'boar', 'fattening': 'finisher' };
-  const rawType = String(core.swine_type || 'grower').toLowerCase();
-  const swineType = typeAliases[rawType] || rawType;
+  // No type column: stage follows the DA-BAI growth matrix from the birth date (piglet ≤60 d, grower ≤120 d).
+  const stageFromAge = days === undefined ? 'grower' : days <= 60 ? 'piglet' : days <= 120 ? 'grower' : 'finisher';
+  const rawType = String(core.swine_type || stageFromAge).toLowerCase();
+  const swineType = normalizeImportSwineType(rawType, stageFromAge);
   if (!['piglet','grower','finisher','sow','boar','gilt','suckling','weaner'].includes(swineType)) issue('swine_type', rawType, 'Unrecognized swine classification. Review the category.');
   const mappedRecord: Partial<SwineRecord> = {
     id: core.record_id || crypto.randomUUID(),
     pigIdTag: tag, earTagNo: tag, farmerName,
     ...(core.farmer_id ? {farmerId: core.farmer_id} : {}),
-    farmerContact: String(core.farmer_contact ?? ''),
+    farmerContact: normalizeImportContact(core.farmer_contact),
     farmName: String(core.farm_name ?? ''),
+    ...(core.farmer_address ? {farmerAddress: String(core.farmer_address).trim()} : {}),
     barangay: barangay?.name || rawBarangay,
     ...(barangay?.id ? {barangay_id: barangay.id} : {}),
     birthDate, ageDays: days, ageMonths: months,
@@ -827,8 +1004,8 @@ export function validateImportRow(
     swineType: swineType as SwineType,
     farmScale: (core.farm_scale || 'BACKYARD') as FarmScale,
     asfZone: (core.asf_zone || getBarangayASFZone(barangay?.name || '')) as ASFZone,
-    ...(core.gender ? {gender: core.gender} : {}),
-    ...(core.breed ? {breed: core.breed} : {}),
+    ...(normalizeImportGender(core.gender, swineType) ? {gender: normalizeImportGender(core.gender, swineType)} : {}),
+    ...(core.breed ? {breed: normalizeImportBreed(core.breed)} : {}),
     readyToSell: core.ready_to_sell ?? false,
     estimatedPricePhp: core.price_estimate,
     penCapacity: core.pen_capacity,
