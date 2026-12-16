@@ -1,14 +1,17 @@
 -- Adds barangay certification formats for Canipaan, Manalog, Manlico and Pondol, transcribed from
 -- certifications issued by those barangays (sale and transport of live pigs).
 -- Generated from BARANGAY_SALE_TRANSPORT_TEMPLATES in src/data/certificateTemplates.ts.
+-- Each template is linked to its barangay (barangay_id), which also satisfies databases where
+-- certificate_templates.barangay_id is still NOT NULL. Templates whose barangay is missing are skipped.
 -- Idempotent: an existing template with the same code (including admin edits) is left untouched.
 
-INSERT INTO public.certificate_templates (code, name, template_body, template_data, css_styles, is_active, is_archived)
-VALUES
-(
-  $tpl$tpl-canipaan-sale$tpl$,
-  $tpl$Barangay Canipaan Certification of Live Pig Sale$tpl$,
-  $tpl$TO WHOM IT MAY CONCERN:
+INSERT INTO public.certificate_templates (code, name, template_body, template_data, css_styles, is_active, is_archived, barangay_id)
+SELECT t.code, t.name, t.body, t.data, '{}'::jsonb, TRUE, FALSE, b.id
+FROM (VALUES
+  (
+    $tpl$tpl-canipaan-sale$tpl$,
+    $tpl$Barangay Canipaan Certification of Live Pig Sale$tpl$,
+    $tpl$TO WHOM IT MAY CONCERN:
 
 THIS IS TO CERTIFY that {{resident_name}}, {{resident_profile}}, is a bonafide resident of {{purok}}, Barangay {{barangay}}, Hinunangan, Southern Leyte.
 
@@ -19,7 +22,7 @@ THIS CERTIFICATION is being issued upon request of the herein interested person 
 DONE and ISSUED this {{date_issued_long}} at Barangay {{barangay}}, Hinunangan, Southern Leyte.
 
 Comm. Tax Cert. No.: {{ctc_number}}$tpl$,
-  $tpl${
+    $tpl${
   "barangay": "Canipaan",
   "documentType": "Animal Sale Certification",
   "documentTitle": "BARANGAY CERTIFICATION",
@@ -120,15 +123,12 @@ Comm. Tax Cert. No.: {{ctc_number}}$tpl$,
   "isDefaultPreset": true,
   "createdAt": "2026-12-17T00:00:00.000Z",
   "updatedAt": "2026-12-17T00:00:00.000Z"
-}$tpl$::jsonb,
-  '{}'::jsonb,
-  TRUE,
-  FALSE
-),
-(
-  $tpl$tpl-manalog-sale$tpl$,
-  $tpl$Barangay Manalog Certification of Hog Sale and Transport$tpl$,
-  $tpl$TO WHOM IT MAY CONCERN:
+}$tpl$::jsonb
+  ),
+  (
+    $tpl$tpl-manalog-sale$tpl$,
+    $tpl$Barangay Manalog Certification of Hog Sale and Transport$tpl$,
+    $tpl$TO WHOM IT MAY CONCERN:
 
 This is to CERTIFY that {{resident_name}}, {{resident_profile}}, is a resident of {{purok}}, Barangay {{barangay}}, Hinunangan, Southern Leyte.
 
@@ -139,7 +139,7 @@ This CERTIFIES FINALLY that {{buyer_name}}, a resident of {{buyer_address}}, bou
 This certification is issued upon the request of the herein interested party for transport purposes or any legal purposes this may serve best.
 
 Given and issued this {{date_issued_long}} at Barangay {{barangay}}, Hinunangan, Southern Leyte.$tpl$,
-  $tpl${
+    $tpl${
   "barangay": "Manalog",
   "documentType": "Animal Sale Certification",
   "documentTitle": "BARANGAY CERTIFICATION",
@@ -230,15 +230,12 @@ Given and issued this {{date_issued_long}} at Barangay {{barangay}}, Hinunangan,
   "isDefaultPreset": true,
   "createdAt": "2026-12-17T00:00:00.000Z",
   "updatedAt": "2026-12-17T00:00:00.000Z"
-}$tpl$::jsonb,
-  '{}'::jsonb,
-  TRUE,
-  FALSE
-),
-(
-  $tpl$tpl-manlico-transport$tpl$,
-  $tpl$Barangay Manlico Certification for Transport of Purchased Swine$tpl$,
-  $tpl$TO WHOM IT MAY CONCERN:
+}$tpl$::jsonb
+  ),
+  (
+    $tpl$tpl-manlico-transport$tpl$,
+    $tpl$Barangay Manlico Certification for Transport of Purchased Swine$tpl$,
+    $tpl$TO WHOM IT MAY CONCERN:
 
 THIS IS TO CERTIFY that {{buyer_name}}, legal age with resident address at {{buyer_address}}.
 
@@ -249,7 +246,7 @@ This is to Certify Further that the swine purchased has no symptoms of African S
 This Certification is being issued upon the request of the above-named person to support to transport the said purchased Swine.
 
 Done this {{date_issued_long}} at the Barangay {{barangay}}, Hinunangan, Southern Leyte, Philippines.$tpl$,
-  $tpl${
+    $tpl${
   "barangay": "Manlico",
   "documentType": "Swine Transport Certification",
   "documentTitle": "CERTIFICATION",
@@ -337,15 +334,12 @@ Done this {{date_issued_long}} at the Barangay {{barangay}}, Hinunangan, Souther
   "isDefaultPreset": true,
   "createdAt": "2026-12-17T00:00:00.000Z",
   "updatedAt": "2026-12-17T00:00:00.000Z"
-}$tpl$::jsonb,
-  '{}'::jsonb,
-  TRUE,
-  FALSE
-),
-(
-  $tpl$tpl-pondol-sale$tpl$,
-  $tpl$Barangay Pondol Certification of Live Pig Sale (ASF-free)$tpl$,
-  $tpl$TO WHOM IT MAY CONCERN:
+}$tpl$::jsonb
+  ),
+  (
+    $tpl$tpl-pondol-sale$tpl$,
+    $tpl$Barangay Pondol Certification of Live Pig Sale (ASF-free)$tpl$,
+    $tpl$TO WHOM IT MAY CONCERN:
 
 THIS IS TO CERTIFY that {{resident_name}}, of legal age, is a resident of {{purok}}, Barangay {{barangay}}, Hinunangan, Southern Leyte.
 
@@ -356,7 +350,7 @@ OWNER: {{resident_name}} | NO. OF HEADS: {{number_of_pigs}} | PRICE PER KILO: {{
 THIS CERTIFICATION is issued upon request of the herein interested party for traveling to {{destination}} and for whatever legal intent and purpose this may serve.
 
 ISSUED this {{date_issued_long}} at {{barangay}}, Hinunangan, Southern Leyte, Philippines.$tpl$,
-  $tpl${
+    $tpl${
   "barangay": "Pondol",
   "documentType": "Animal Sale Certification",
   "documentTitle": "CERTIFICATION",
@@ -469,9 +463,8 @@ ISSUED this {{date_issued_long}} at {{barangay}}, Hinunangan, Southern Leyte, Ph
   "isDefaultPreset": true,
   "createdAt": "2026-12-17T00:00:00.000Z",
   "updatedAt": "2026-12-17T00:00:00.000Z"
-}$tpl$::jsonb,
-  '{}'::jsonb,
-  TRUE,
-  FALSE
-)
+}$tpl$::jsonb
+  )
+) AS t(code, name, body, data)
+JOIN public.barangays b ON lower(b.name) = lower(t.data->>'barangay')
 ON CONFLICT (code) DO NOTHING;
