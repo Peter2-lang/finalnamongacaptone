@@ -46,8 +46,9 @@ export function GisPrintButton({records,scopeLabel}:{records:SwineRecord[];scope
  return <div data-gis-print-controls className="relative">
   <button type="button" disabled={busy} onClick={e=>void print(e.currentTarget)}
    title="Print the current map with a table of the records shown"
-   className="bg-stone-900/90 hover:bg-stone-800 text-stone-200 border border-stone-700 px-2.5 py-1.5 rounded-xl shadow-md backdrop-blur-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition disabled:opacity-60 disabled:cursor-wait">
-   <Printer className="w-3.5 h-3.5"/><span>{busy?'Preparing…':'Print Map'}</span>
+   aria-label={busy?'Preparing map print':'Print map'}
+   className="h-9 min-w-9 bg-stone-900/90 hover:bg-stone-800 text-stone-200 border border-stone-700 px-2 sm:px-2.5 rounded-xl shadow-md backdrop-blur-md text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition disabled:opacity-60 disabled:cursor-wait">
+   <Printer className="w-4 h-4 shrink-0"/><span className="hidden 2xl:inline">{busy?'Preparing…':'Print Map'}</span>
   </button>
   {error&&<p role="alert" className="absolute right-0 top-full mt-1 w-64 rounded-lg bg-rose-700 px-3 py-2 text-xs text-white shadow-lg">{error}</p>}
  </div>;

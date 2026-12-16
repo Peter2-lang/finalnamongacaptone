@@ -62,6 +62,7 @@ import {
   CONTACT_NUMBER_ERROR_MESSAGE,
 } from '../common/ContactNumberInput';
 import { GisMap } from '../gis/GisMap';
+import { acquireBestFix } from '../../hooks/useLiveLocation';
 import { getBarangayCoordinates, HINUNANGAN_BARANGAYS } from '../../data/barangays';
 import { findBarangayContainingPoint, hasValidGisLocation } from '../../utils/gisCalculations';
 import { SwineMatrixModal } from './SwineMatrixModal';
@@ -470,14 +471,16 @@ export const SwineForm: React.FC<SwineFormProps> = ({
     setLongitude(NaN);
   };
 
+  const [gpsFix, setGpsFix] = useState<{ busy: boolean; accuracy: number | null }>({ busy: false, accuracy: null });
   const handleGetLiveGps = () => {
-    if (!navigator.geolocation) {
-      showToast('Geolocation is not supported by your browser.', 'error');
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      pos => {
-        const { latitude: lat, longitude: lng } = pos.coords;
+    if (gpsFix.busy) return;
+    setGpsFix({ busy: true, accuracy: null });
+    // Keep reading GPS until the fix is within 15 m (or 20 s pass) instead of trusting the first, often coarse, reading.
+    acquireBestFix({ targetAccuracyM: 15, maxWaitMs: 20000 }, progress => setGpsFix({ busy: true, accuracy: progress.accuracy }))
+      .then(best => {
+        setGpsFix({ busy: false, accuracy: best.accuracy });
+        const { latitude: lat, longitude: lng } = best;
+        if (best.accuracy > 50) showToast(`GPS accuracy is only ±${Math.round(best.accuracy)} m. Check the pin on the map and drag/click to correct it if needed.`, 'error');
         const detected = findBarangayContainingPoint(lat, lng);
         if (!detected || !isPointInsideHinunangan(lat, lng)) {
           showToast('Current GPS is outside configured Hinunangan boundaries. Select the farm location manually.', 'error');
@@ -496,13 +499,16 @@ export const SwineForm: React.FC<SwineFormProps> = ({
         setLatitude(lat);
         setLongitude(lng);
         if (!onCollectDraft) setBarangay(detected);
-      },
-      err => {
-        showToast('Could not acquire current GPS: ' + err.message, 'error');
-      },
-      { enableHighAccuracy: true }
-    );
+        setShowMapPicker(true);
+      })
+      .catch(error => {
+        setGpsFix({ busy: false, accuracy: null });
+        showToast(error instanceof Error ? error.message : 'Could not acquire current GPS.', 'error');
+      });
   };
+  const gpsButtonLabel = (idle: string) => gpsFix.busy
+    ? (gpsFix.accuracy === null ? 'Getting GPS…' : `Improving GPS ±${Math.round(gpsFix.accuracy)} m…`)
+    : idle;
 
   // Automated swine Age (in Days), Automated Category & Weight triggers
   const handleBirthDateChange = (newDate: string) => {
@@ -1541,10 +1547,12 @@ export const SwineForm: React.FC<SwineFormProps> = ({
               <button
                 type="button"
                 onClick={handleGetLiveGps}
-                className="bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-300 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                disabled={gpsFix.busy}
+                aria-busy={gpsFix.busy}
+                className="disabled:opacity-70 bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-300 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
               >
                 <MapPin className="w-3.5 h-3.5 text-blue-600" />
-                <span>Current GPS</span>
+                <span>{gpsButtonLabel('Current GPS')}</span>
               </button>
             </div>
           </div>
@@ -1633,10 +1641,12 @@ export const SwineForm: React.FC<SwineFormProps> = ({
               <button
                 type="button"
                 onClick={handleGetLiveGps}
-                className="bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 font-bold text-[11px] px-3 py-1.5 rounded-lg shadow-xs flex items-center gap-1 transition cursor-pointer"
+                disabled={gpsFix.busy}
+                aria-busy={gpsFix.busy}
+                className="disabled:opacity-70 bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 font-bold text-[11px] px-3 py-1.5 rounded-lg shadow-xs flex items-center gap-1 transition cursor-pointer"
               >
                 <Crosshair className="w-3.5 h-3.5 text-emerald-600" />
-                <span>My Current GPS</span>
+                <span>{gpsButtonLabel('My Current GPS')}</span>
               </button>
             </div>
           </div>

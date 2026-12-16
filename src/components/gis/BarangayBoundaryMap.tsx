@@ -23,6 +23,8 @@ import {
 } from '../../utils/gisMeasure';
 import { HINUNANGAN_BARANGAY_BOUNDARIES } from '../../data/hinunanganBoundariesGeoJSON';
 import { ConfirmDialog } from '../common/ConfirmDialog';
+import { acquireBestFix } from '../../hooks/useLiveLocation';
+
 
 interface BarangayBoundaryMapProps {
   centerLat: number;
@@ -324,24 +326,14 @@ export const BarangayBoundaryMap: React.FC<BarangayBoundaryMapProps> = ({
   };
 
   const handleLocateMe = () => {
-    if (!navigator.geolocation) {
-      alertError('Geolocation is not supported by your browser.');
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      pos => {
-        const lat = Number(pos.coords.latitude.toFixed(6));
-        const lng = Number(pos.coords.longitude.toFixed(6));
+    acquireBestFix({ targetAccuracyM: 20, maxWaitMs: 20000 })
+      .then(fix => {
+        const lat = Number(fix.latitude.toFixed(6));
+        const lng = Number(fix.longitude.toFixed(6));
         onCenterChange(lat, lng);
-        if (mapInstanceRef.current) {
-          mapInstanceRef.current.setView([lat, lng], 15);
-        }
-      },
-      err => {
-        alertError('Could not acquire device GPS: ' + err.message);
-      },
-      { enableHighAccuracy: true, timeout: 8000 }
-    );
+        mapInstanceRef.current?.setView([lat, lng], 17);
+      })
+      .catch(error => alertError(error instanceof Error ? error.message : 'Could not acquire device GPS.'));
   };
 
   const handleFitBoundary = () => {
