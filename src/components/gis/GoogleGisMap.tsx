@@ -235,6 +235,12 @@ export const GoogleGisMap: React.FC<GoogleGisMapProps> = ({
 
   // UI Panels
   const [isFilterPanelOpen, setIsFilterPanelOpen] = useState<boolean>(false);
+  useEffect(() => {
+    if (!isFilterPanelOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setIsFilterPanelOpen(false); };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [isFilterPanelOpen]);
   const [isLegendOpen, setIsLegendOpen] = useState<boolean>(() => typeof window === 'undefined' || window.matchMedia('(min-width: 640px)').matches);
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [accessWarning, setAccessWarning] = useState<string | null>(null);
@@ -671,12 +677,12 @@ export const GoogleGisMap: React.FC<GoogleGisMapProps> = ({
 
       {/* Filter & Layer Drawer Panel */}
       {isFilterPanelOpen && (
-        <div role="dialog" aria-label="GIS layer and record filters" className="absolute inset-2 z-50 overflow-y-auto overscroll-contain bg-stone-900/97 border border-stone-700 rounded-2xl p-4 shadow-2xl backdrop-blur-md text-white text-xs space-y-3.5 sm:inset-auto sm:top-14 sm:right-3 sm:w-80 sm:max-h-[calc(100%-4.5rem)]">
+        <div role="region" aria-label="GIS layer and record filters" onKeyDown={event => { if (event.key === 'Escape') setIsFilterPanelOpen(false); }} className="absolute inset-2 z-50 overflow-y-auto overscroll-contain bg-stone-900/97 border border-stone-700 rounded-2xl p-4 shadow-2xl backdrop-blur-md text-white text-xs space-y-3.5 sm:inset-auto sm:top-14 sm:right-3 sm:w-80 sm:max-h-[calc(100%-4.5rem)]">
           <div className="flex items-center justify-between pb-2 border-b border-stone-800">
             <h3 className="font-bold text-sm text-emerald-400 flex items-center gap-1.5">
               <Layers className="w-4 h-4" /> GIS Layer & Record Filters
             </h3>
-            <button onClick={() => setIsFilterPanelOpen(false)} className="text-stone-400 hover:text-white">
+            <button type="button" aria-label="Close filters" onClick={() => setIsFilterPanelOpen(false)} className="-m-1 flex h-9 w-9 items-center justify-center rounded-lg text-stone-400 hover:bg-stone-800 hover:text-white">
               <X className="w-4 h-4" />
             </button>
           </div>
