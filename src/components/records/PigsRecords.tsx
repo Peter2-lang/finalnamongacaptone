@@ -1,4 +1,6 @@
 import { alertError } from '../../utils/toast';
+import { StickyScrollX } from '../common/StickyScrollX';
+import { buildFarmerGroupKeys } from '../../utils/farmerIdentity';
 import { AddFarmerSwineModal } from './AddFarmerSwineModal';
 import {usePagePreference,text,tagQuery,choice,flag,integer,dateFilter,recordReference,preferenceNavigationVersion} from '../../hooks/usePagePreference';
 import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
@@ -6,7 +8,7 @@ import { registryFieldLabel, registrySectionTitle } from '../../i18n/registryLab
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
 import {csvCell, escapeHtml} from '../../utils/exportEncoding';
 import { logExportEvent } from '../../services/activityLogApi';
-import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef , useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Search,
@@ -367,16 +369,6 @@ const RecordActionMenu: React.FC<{
   );
 };
 
-const getFarmerGroupKey = (record: SwineRecord): string => {
-  if (record.farmerId) return `farmer:${record.farmerId}`;
-  const normalize = (value: string | undefined) => (value || '').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
-  const rsbsa = normalize(record.rsbsaId);
-  if (rsbsa) return `rsbsa:${rsbsa}`;
-  const name = normalize(record.farmerName);
-  if (!name) return `record:${record.id}`;
-  const contact = (record.farmerContact || '').replace(/\D/g, '');
-  return `profile:${name}|${normalize(record.farmName)}|${normalize(record.farmerAddress)}|${normalize(record.barangay)}|${contact}`;
-};
 
 export const PigsRecords: React.FC<PigsRecordsProps> = ({
   swineList,
@@ -1012,6 +1004,13 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
     ? selectedFilteredRecords
     : sortedRecords;
 
+  // One dropdown per farmer: same name + barangay (contact-aware), regardless of farmer row IDs.
+  const farmerKeyById = useMemo(() => buildFarmerGroupKeys(swineList), [swineList]);
+  const getFarmerGroupKey = useCallback(
+    (record: SwineRecord) => farmerKeyById.get(record.id) || buildFarmerGroupKeys([record]).get(record.id) || `record:${record.id}`,
+    [farmerKeyById]
+  );
+
   const farmerGroups = useMemo(() => {
     const groups = new Map<string, { farmer: FarmerSelection; records: EnhancedSwineRecord[] }>();
 
@@ -1038,7 +1037,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
     });
 
     return [...groups.entries()];
-  }, [sortedRecords]);
+  }, [sortedRecords, getFarmerGroupKey]);
 
   const groupByKey = useMemo(() => new Map(farmerGroups), [farmerGroups]);
   const totalFarmerGroups = farmerGroups.length;
@@ -2663,8 +2662,9 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
       </section>
 
       {/* Primary Swine Records Table */}
-      <div className="desktop-record-table bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="desktop-record-table bg-white rounded-2xl border border-stone-200 shadow-xs overflow-clip">
+        {/* The left/right scrollbar stays pinned to the bottom of the screen while scrolling down. */}
+        <StickyScrollX label="Scroll swine records left or right">
           <table className="w-full text-left text-xs whitespace-nowrap min-w-[1250px]">
             <thead className="bg-stone-100/90 text-stone-700 font-bold border-b border-stone-200 uppercase tracking-wider text-[10px]">
               <tr>
@@ -3337,7 +3337,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
               )}
             </tbody>
           </table>
-        </div>
+        </StickyScrollX>
 
         {/* Pagination Footer */}
         {totalRecords > 0 && (

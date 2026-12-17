@@ -6,10 +6,12 @@
  * offline (Leaflet) map.
  */
 export const GOOGLE_UNAVAILABLE_KEY = 'da_google_maps_unavailable';
-export const GOOGLE_QUOTA_BANNER_PATTERN = /^(Google Maps Platform (quota|rejected|billing)|This page can'?t load Google Maps correctly)/i;
+export const GOOGLE_QUOTA_BANNER_PATTERN = /^\W{0,3}(Google Maps Platform (quota|rejected|billing)|This page can'?t load Google Maps correctly)/i;
 
 export function isGoogleQuotaBannerText(text: string): boolean {
-  return GOOGLE_QUOTA_BANNER_PATTERN.test(text.trim());
+  const value = text.replace(/\s+/g, ' ').trim();
+  // The banner is one short notice; never treat a whole page/region as the banner.
+  return value.length < 400 && GOOGLE_QUOTA_BANNER_PATTERN.test(value);
 }
 
 export function markGoogleMapsUnavailable(): void {
@@ -24,7 +26,7 @@ export function googleMapsUnavailable(): boolean {
 export function removeGoogleQuotaBanner(root: ParentNode = document.body): number {
   let removed = 0;
   for (const element of Array.from(root.children)) {
-    if (element.querySelector('[data-gis-print-container]')) continue;
+    if (element.id === 'root' || element.matches('script,style,[role="dialog"]') || element.querySelector('#root,[data-gis-print-container]')) continue;
     if (isGoogleQuotaBannerText(element.textContent || '')) { element.remove(); removed += 1; }
   }
   if (removed) markGoogleMapsUnavailable();
@@ -37,5 +39,12 @@ export function installGoogleQuotaBannerGuard(): void {
   if (installed || typeof document === 'undefined' || !document.body) return;
   installed = true;
   removeGoogleQuotaBanner();
-  new MutationObserver(() => { removeGoogleQuotaBanner(); }).observe(document.body, { childList: true });
+  // Google inserts the banner first and fills its text a moment later, so check again shortly
+  // after every <body> change, plus a cheap periodic sweep (only <body>'s few direct children).
+  new MutationObserver(() => {
+    removeGoogleQuotaBanner();
+    setTimeout(removeGoogleQuotaBanner, 300);
+    setTimeout(removeGoogleQuotaBanner, 1500);
+  }).observe(document.body, { childList: true });
+  window.setInterval(removeGoogleQuotaBanner, 3000);
 }

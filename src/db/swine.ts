@@ -4,6 +4,7 @@ import { getDatabaseDiagnostic } from './diagnostics.ts';
 import { randomUUID } from 'node:crypto';
 import { db, pool } from './index.ts';
 import { barangays, farmers, swineRecords, registrySchema, systemSettings } from './schema.ts';
+import { normalizeContact, normalizeFarmerName } from '../utils/farmerIdentity.ts';
 import { eq, inArray, and, ilike, or, desc, sql } from 'drizzle-orm';
 import { SwineRecord } from '../types.ts';
 
@@ -1022,6 +1023,23 @@ export async function getSwineRecordById(
  * IMPORTANT:
  * The update set intentionally excludes the primary key "id".
  */
+/** PostgreSQL twin of normalizeFarmerName's separator class (punctuation and whitespace). */
+const FARMER_NAME_SEPARATORS_SQL = "[.,;:'\"`()_/\\\\[:space:]-]+";
+
+/**
+ * Choose the farmer a new swine belongs to among same-name farmers of the barangay.
+ * Exact number first; otherwise a farmer without a number; with no incoming number, the
+ * single known farmer (or the one without a number when several numbers exist).
+ */
+export function pickExistingFarmer<T extends { id: string; contactNumber: string | null }>(candidates: T[], contact: string): T | undefined {
+  if (!candidates.length) return undefined;
+  const withoutNumber = candidates.find(candidate => !normalizeContact(candidate.contactNumber));
+  if (contact) return candidates.find(candidate => normalizeContact(candidate.contactNumber) === contact) || withoutNumber;
+  const numbers = new Set(candidates.map(candidate => normalizeContact(candidate.contactNumber)).filter(Boolean));
+  if (numbers.size <= 1) return candidates.find(candidate => normalizeContact(candidate.contactNumber)) || candidates[0];
+  return withoutNumber;
+}
+
 export async function upsertSwineRecord(
   record: any,
   executor: Pick<typeof db, 'transaction'> = db
@@ -1055,17 +1073,24 @@ export async function upsertSwineRecord(
         const name = String(record.farmerName || '').trim().replace(/\s+/g, ' ');
         if (!name) throw new Error('A registered farmer name is required to save a swine record.');
         const nameParts = name.split(' ');
-        const farmerIdentity = dbRecord.farmerContact || name.toLowerCase();
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${barangay.id}), hashtext(${farmerIdentity}))`);
-        const fullNameMatch = sql`lower(concat_ws(' ', ${farmers.firstName}, ${farmers.middleName}, ${farmers.lastName})) = lower(${name})`;
-        // A name alone is not an identity. Require the name AND contact,
-        // otherwise create a separate farmer until an explicit ID is selected.
-        const [existingFarmer] = dbRecord.farmerContact ? await tx
-          .select({ id: farmers.id })
+        const normalizedName = normalizeFarmerName(name);
+        const contact = normalizeContact(dbRecord.farmerContact);
+        // Serialise saves for the same person so parallel imports cannot create twins.
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${barangay.id}), hashtext(${normalizedName}))`);
+        // Same person = same normalised name in the same barangay with a compatible contact
+        // (a missing number never splits a farmer; two different numbers do).
+        const candidates = await tx
+          .select({ id: farmers.id, contactNumber: farmers.contactNumber })
           .from(farmers)
-          .where(and(eq(farmers.barangayId, barangay.id), fullNameMatch, eq(farmers.contactNumber, dbRecord.farmerContact)))
-          .limit(1) : [];
-
+          .where(and(
+            eq(farmers.barangayId, barangay.id),
+            sql`btrim(regexp_replace(lower(concat_ws(' ', ${farmers.firstName}, ${farmers.middleName}, ${farmers.lastName}, ${farmers.suffix})), ${FARMER_NAME_SEPARATORS_SQL}, ' ', 'g')) = ${normalizedName}`,
+          ))
+          .orderBy(farmers.createdAt);
+        const existingFarmer = pickExistingFarmer(candidates, contact);
+        if (existingFarmer && contact && !normalizeContact(existingFarmer.contactNumber)) {
+          await tx.update(farmers).set({ contactNumber: dbRecord.farmerContact, updatedAt: new Date() }).where(eq(farmers.id, existingFarmer.id));
+        }
         farmerId = existingFarmer?.id;
         if (!farmerId) {
           const [createdFarmer] = await tx

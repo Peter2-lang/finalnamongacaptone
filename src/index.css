@@ -677,3 +677,7 @@ body {
   animation: live-gps-pulse 1.8s ease-out infinite;
 }
 @media (prefers-reduced-motion: reduce) { .live-gps-dot-google { animation: none; } }
+
+/* Wide tables: hide the in-table horizontal bar; StickyScrollX draws an always-visible bar pinned to the screen bottom. */
+.sticky-scroll-x-content { scrollbar-width: none; }
+.sticky-scroll-x-content::-webkit-scrollbar { display: none; }
