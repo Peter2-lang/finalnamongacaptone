@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {getTableColumns} from 'drizzle-orm';
 import {pool} from './index.ts';
 import {swineRecords} from './schema.ts';
-import {batchUpsertSwineRecords,deleteSwineRecordById,mapDbToSwine} from './swine.ts';
+import {batchUpsertSwineRecords,deleteSwineRecordById,mapDbToSwine,pickExistingFarmer} from './swine.ts';
 const swineId='00000000-0000-4000-8000-000000000001';
 const farmerId='00000000-0000-4000-8000-000000000002';
 const record={id:swineId,pigIdTag:'HIN-2026-0001',earTagNo:'HIN-2026-0001',farmerName:'Fixture Farmer',farmerContact:'+639123456789',barangay:'Ambacon',birthDate:'2026-01-01'};
@@ -30,11 +30,22 @@ test('batch registration links farmers and rolls back the whole batch on invalid
   assert.equal(calls.filter(call=>call.text==='commit').length,0);
   assert.ok(calls.some(call=>call.text.startsWith('insert into "farmers"')));
   const lookup=calls.find(call=>call.text.includes('from "farmers"'))!;
-  assert.doesNotMatch(lookup.text,/\bor\b/i);assert.ok(lookup.params.includes(record.farmerContact));assert.equal(released,true);
+  assert.doesNotMatch(lookup.text,/\bor\b/i);assert.ok(lookup.params.includes('fixture farmer'),'looks up the normalised farmer name');assert.ok(lookup.params.includes('barangay-1'),'only within the barangay');assert.equal(released,true);
  } finally {pool.connect=original;}
 });
 
 test('GIS mapping never invents a municipal location for missing coordinates',()=>{
  const missing=mapDbToSwine({id:'missing',customFields:{}});assert.equal(missing.latitude,0);assert.equal(missing.longitude,0);
  const located=mapDbToSwine({id:'located',customFields:{latitude:10.4,longitude:125.2}});assert.equal(located.latitude,10.4);assert.equal(located.longitude,125.2);
+});
+
+test('a new pig joins the existing farmer of the same name instead of creating a twin',()=>{
+ const blank={id:'blank',contactNumber:null},a={id:'a',contactNumber:'09171234567'},b={id:'b',contactNumber:'09998887777'};
+ assert.equal(pickExistingFarmer([],''),undefined);
+ assert.equal(pickExistingFarmer([blank],''),blank,'no numbers anywhere: same farmer');
+ assert.equal(pickExistingFarmer([blank,a],'')?.id,'a','one known number: join that farmer');
+ assert.equal(pickExistingFarmer([a],'9171234567'),a,'same number');
+ assert.equal(pickExistingFarmer([a],'9990001111'),undefined,'different number: different person');
+ assert.equal(pickExistingFarmer([blank,a,b],'9990001111'),blank,'new number fills the farmer without a number');
+ assert.equal(pickExistingFarmer([a,b],''),undefined,'several numbers and none given: ambiguous, do not guess');
 });
