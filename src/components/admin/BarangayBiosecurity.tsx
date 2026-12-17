@@ -27,6 +27,7 @@ import { Barangay, BarangayBiosecurityAudit, BiosecurityIncident, RiskLevel, Swi
 import { storageService } from '../../services/storageService';
 import { biosecurityApi } from '../../services/api';
 import { printDocument } from '../../utils/printUtils';
+import { checklistScore, latestAudit, summarizeBarangay, CHECKLIST_ITEMS } from '../../utils/biosecuritySummary';
 
 interface BarangayBiosecurityProps {
   barangays: Barangay[];
@@ -34,6 +35,8 @@ interface BarangayBiosecurityProps {
   currentRole?: any;
   onRefresh: () => void | Promise<void>;
   onNavigateToGis?: () => void;
+  /** Live registry records from the app; the local cache is only a fallback. */
+  swineList?: SwineRecord[];
 }
 
 export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
@@ -42,6 +45,7 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
   currentRole,
   onRefresh,
   onNavigateToGis,
+  swineList,
 }) => {
   const [audits, setAudits] = useState<BarangayBiosecurityAudit[]>([]);
   const [incidents, setIncidents] = useState<BiosecurityIncident[]>([]);
@@ -81,19 +85,20 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
   const [auditForm, setAuditForm] = useState<Partial<BarangayBiosecurityAudit>>({
     barangay: barangays[0]?.name || 'Poblacion',
     auditDate: new Date().toISOString().split('T')[0],
-    auditorName: currentUser?.name || 'Municipal Biosecurity Inspector',
-    biosecurityLevel: 2,
-    complianceScore: 85,
-    footbathsOperational: true,
-    vehicleDisinfectionStation: true,
-    quarantineCheckpointActive: true,
-    deadSwineDisposalFacility: true,
-    swillFeedingBanEnforced: true,
-    visitorLogCompliance: true,
-    waterChlorination: true,
-    perimeterFencingAudit: true,
-    asfZone: 'green',
-    status: 'compliant',
+    auditorName: currentUser?.name || '',
+    // Nothing is pre-ticked: the inspector ticks only what was observed on site.
+    biosecurityLevel: 1,
+    complianceScore: 0,
+    footbathsOperational: false,
+    vehicleDisinfectionStation: false,
+    quarantineCheckpointActive: false,
+    deadSwineDisposalFacility: false,
+    swillFeedingBanEnforced: false,
+    visitorLogCompliance: false,
+    waterChlorination: false,
+    perimeterFencingAudit: false,
+    asfZone: barangays[0]?.riskLevel || 'green',
+    status: 'critical',
     notes: '',
   });
 
@@ -117,21 +122,7 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
 
   // Recalculate score dynamically in audit form
   const calculateScore = (data: Partial<BarangayBiosecurityAudit>) => {
-    const checklistItems = [
-      data.footbathsOperational,
-      data.vehicleDisinfectionStation,
-      data.quarantineCheckpointActive,
-      data.deadSwineDisposalFacility,
-      data.swillFeedingBanEnforced,
-      data.visitorLogCompliance,
-      data.waterChlorination,
-      data.perimeterFencingAudit,
-    ];
-    const trueCount = checklistItems.filter(Boolean).length;
-    const score = Math.round((trueCount / checklistItems.length) * 100);
-    let level: 1 | 2 | 3 = 1;
-    if (score >= 90) level = 3;
-    else if (score >= 70) level = 2;
+    const { score, level } = checklistScore(data);
 
     let status: 'compliant' | 'warning' | 'critical' = 'compliant';
     if (data.asfZone === 'red' || score < 60) status = 'critical';
@@ -156,7 +147,7 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
       barangay: auditForm.barangay,
       barangayId: barangays.find(item => item.name.toLowerCase() === auditForm.barangay?.toLowerCase())?.id,
       auditDate: auditForm.auditDate || new Date().toISOString().split('T')[0],
-      auditorName: auditForm.auditorName || currentUser?.name || 'MAO Biosecurity Officer',
+      auditorName: auditForm.auditorName || currentUser?.name || '',
       biosecurityLevel: level,
       complianceScore: score,
       footbathsOperational: !!auditForm.footbathsOperational,
@@ -170,7 +161,7 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
       asfZone: (auditForm.asfZone as RiskLevel) || 'green',
       status: status,
       reviewStatus: auditForm.reviewStatus === 'approved' ? 'approved' : 'draft',
-      notes: auditForm.notes || 'Routine biosecurity and biosurveillance audit conducted.',
+      notes: auditForm.notes || '',
       updatedAt: new Date().toISOString(),
     };
 
@@ -198,7 +189,7 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
       severity: incidentForm.severity || 'medium',
       description: incidentForm.description,
       reportedBy: incidentForm.reportedBy || currentUser?.name || 'Barangay Focal',
-      actionTaken: incidentForm.actionTaken || 'Investigated by local veterinary team.',
+      actionTaken: incidentForm.actionTaken || '',
       resolved: !!incidentForm.resolved,
       updatedAt: new Date().toISOString(),
     };
@@ -239,13 +230,13 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
   };
 
   // Real Swine records from Supabase / storageService
-  const [allSwineRecords, setAllSwineRecords] = useState<SwineRecord[]>(() =>
-    storageService.getSwineRecords()
+  const [cachedSwineRecords, setCachedSwineRecords] = useState<SwineRecord[]>(() =>
+    swineList ? [] : storageService.getSwineRecords()
   );
-
   useEffect(() => {
-    setAllSwineRecords(storageService.getSwineRecords());
-  }, [barangays]);
+    if (!swineList) setCachedSwineRecords(storageService.getSwineRecords());
+  }, [barangays, swineList]);
+  const allSwineRecords = swineList ?? cachedSwineRecords;
 
   // Role-based barangay visibility:
   // Admin & Super Admin: All municipal barangays
@@ -335,14 +326,42 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
     return authorizedBarangays.find(b => b.id === selectedBarangayId) || null;
   }, [authorizedBarangays, selectedBarangayId]);
 
-  // Combine barangays with their audits
-  const barangayAuditMap = new Map<string, BarangayBiosecurityAudit>();
-  audits.forEach(a => barangayAuditMap.set(a.barangay.toLowerCase(), a));
+  // Newest audit per barangay (approved wins on the same date), not whichever was saved last.
+  const barangayAuditMap = useMemo(() => {
+    const map = new Map<string, BarangayBiosecurityAudit>();
+    for (const barangay of barangays) {
+      const audit = latestAudit(audits, barangay);
+      if (audit) map.set(barangay.name.toLowerCase(), audit);
+    }
+    return map;
+  }, [audits, barangays]);
 
   const selectedAudit = useMemo(() => {
     if (!selectedBarangay) return null;
     return barangayAuditMap.get(selectedBarangay.name.toLowerCase()) || null;
   }, [selectedBarangay, barangayAuditMap]);
+
+  const summary = useMemo(
+    () => (selectedBarangay ? summarizeBarangay(selectedBarangay, allSwineRecords, audits, incidents) : null),
+    [selectedBarangay, allSwineRecords, audits, incidents],
+  );
+
+  // Checkpoint status per barangay comes only from its latest audit; red zones first.
+  const checkpointRows = useMemo(() => {
+    const zoneOrder = { red: 0, yellow: 1, green: 2 } as const;
+    return [...authorizedBarangays]
+      .map(barangay => {
+        const audit = barangayAuditMap.get(barangay.name.toLowerCase()) || null;
+        return {
+          barangay,
+          audit,
+          vehicle: audit ? Boolean(audit.vehicleDisinfectionStation) : null,
+          quarantine: audit ? Boolean(audit.quarantineCheckpointActive) : null,
+          footbath: audit ? Boolean(audit.footbathsOperational) : null,
+        };
+      })
+      .sort((a, b) => zoneOrder[a.barangay.riskLevel] - zoneOrder[b.barangay.riskLevel] || a.barangay.name.localeCompare(b.barangay.name));
+  }, [authorizedBarangays, barangayAuditMap]);
 
   const selectedSwine = useMemo(() => {
     if (!selectedBarangay) return [];
@@ -357,18 +376,13 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
     ).length;
   }, [selectedSwine]);
 
-  const selectedReadyCount = useMemo(() => {
-    return selectedSwine.filter(
-      s => s.readyToSell || (s.weightKg && s.weightKg >= 80)
-    ).length;
-  }, [selectedSwine]);
 
   const filteredBarangays = authorizedBarangays.filter(b => {
     const audit = barangayAuditMap.get(b.name.toLowerCase());
     const matchesSearch = b.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       (b.focalPersonName || '').toLowerCase().includes(searchQuery.toLowerCase());
     const matchesZone = zoneFilter === 'all' || b.riskLevel === zoneFilter;
-    const matchesLevel = levelFilter === 'all' || (audit && audit.biosecurityLevel.toString() === levelFilter);
+    const matchesLevel = levelFilter === 'all' || (audit && checklistScore(audit).level.toString() === levelFilter);
     return matchesSearch && matchesZone && matchesLevel;
   });
 
@@ -376,7 +390,7 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
   const greenCount = authorizedBarangays.filter(b => b.riskLevel === 'green').length;
   const yellowCount = authorizedBarangays.filter(b => b.riskLevel === 'yellow').length;
   const redCount = authorizedBarangays.filter(b => b.riskLevel === 'red').length;
-  const level3Count = audits.filter(a => a.biosecurityLevel === 3).length;
+  const level3Count = authorizedBarangays.filter(b => { const audit = barangayAuditMap.get(b.name.toLowerCase()); return audit && checklistScore(audit).level === 3; }).length;
   const activeIncidents = incidents.filter(i => !i.resolved).length;
 
   return (
@@ -516,21 +530,21 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
             <button
               onClick={() => {
                 setAuditForm({
-                  barangay: barangays[0]?.name || 'Poblacion',
+                  barangay: (selectedBarangay || authorizedBarangays[0] || barangays[0])?.name || '',
                   auditDate: new Date().toISOString().split('T')[0],
-                  auditorName: currentUser?.name || 'MAO Inspector',
-                  biosecurityLevel: 2,
-                  complianceScore: 85,
-                  footbathsOperational: true,
-                  vehicleDisinfectionStation: true,
-                  quarantineCheckpointActive: true,
-                  deadSwineDisposalFacility: true,
-                  swillFeedingBanEnforced: true,
-                  visitorLogCompliance: true,
-                  waterChlorination: true,
-                  perimeterFencingAudit: true,
-                  asfZone: 'green',
-                  status: 'compliant',
+                  auditorName: currentUser?.name || '',
+                  biosecurityLevel: 1,
+                  complianceScore: 0,
+                  footbathsOperational: false,
+                  vehicleDisinfectionStation: false,
+                  quarantineCheckpointActive: false,
+                  deadSwineDisposalFacility: false,
+                  swillFeedingBanEnforced: false,
+                  visitorLogCompliance: false,
+                  waterChlorination: false,
+                  perimeterFencingAudit: false,
+                  asfZone: (selectedBarangay || authorizedBarangays[0] || barangays[0])?.riskLevel || 'green',
+                  status: 'critical',
                   notes: '',
                 });
                 setIsAuditModalOpen(true);
@@ -647,7 +661,8 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
               <input
                 type="text"
                 value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
+                onChange={e => { setSearchQuery(e.target.value); if (e.target.value && currentRole !== 'focal') setShowAllGrid(true); }}
+                aria-label="Search barangay name or focal person"
                 placeholder="Search barangay name or focal person..."
                 className="w-full pl-9 pr-4 py-2 text-xs border border-stone-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
               />
@@ -656,7 +671,8 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
             <div>
               <select
                 value={zoneFilter}
-                onChange={e => setZoneFilter(e.target.value as any)}
+                aria-label="Filter by ASF zone"
+                onChange={e => { setZoneFilter(e.target.value as any); if (currentRole !== 'focal') { setShowAllGrid(true); } }}
                 className="w-full px-3 py-2 text-xs border border-stone-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none bg-white font-medium"
               >
                 <option value="all">{translateInterfaceText("All ASF Zones")}</option>
@@ -669,7 +685,8 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
             <div>
               <select
                 value={levelFilter}
-                onChange={e => setLevelFilter(e.target.value as any)}
+                aria-label="Filter by biosecurity level"
+                onChange={e => { setLevelFilter(e.target.value as any); if (currentRole !== 'focal') { setShowAllGrid(true); } }}
                 className="w-full px-3 py-2 text-xs border border-stone-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none bg-white font-medium"
               >
                 <option value="all">All Biosecurity Levels</option>
@@ -726,7 +743,7 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
               <div className="bg-white rounded-3xl border border-stone-200 p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2.5">
-                    <h2 className="text-2xl font-black text-stone-900"><InterfaceText source="Barangay" />{selectedBarangay.name}
+                    <h2 className="text-2xl font-black text-stone-900"><InterfaceText source="Barangay" />{' '}{selectedBarangay.name}
                     </h2>
                     <span className="font-mono text-xs px-2 py-0.5 rounded-lg bg-stone-100 text-stone-600 border border-stone-200">
                       {selectedBarangay.code}
@@ -784,19 +801,20 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
                         id: selectedAudit?.id,
                         barangay: selectedBarangay.name,
                         auditDate: selectedAudit?.auditDate || new Date().toISOString().split('T')[0],
-                        auditorName: selectedAudit?.auditorName || currentUser?.name || 'MAO Biosecurity Officer',
-                        biosecurityLevel: selectedAudit?.biosecurityLevel ?? 2,
-                        complianceScore: selectedAudit?.complianceScore ?? 85,
-                        footbathsOperational: selectedAudit?.footbathsOperational ?? true,
-                        vehicleDisinfectionStation: selectedAudit?.vehicleDisinfectionStation ?? true,
-                        quarantineCheckpointActive: selectedAudit?.quarantineCheckpointActive ?? true,
-                        deadSwineDisposalFacility: selectedAudit?.deadSwineDisposalFacility ?? true,
-                        swillFeedingBanEnforced: selectedAudit?.swillFeedingBanEnforced ?? true,
-                        visitorLogCompliance: selectedAudit?.visitorLogCompliance ?? true,
-                        waterChlorination: selectedAudit?.waterChlorination ?? true,
-                        perimeterFencingAudit: selectedAudit?.perimeterFencingAudit ?? true,
+                        auditorName: selectedAudit?.auditorName || currentUser?.name || '',
+                        biosecurityLevel: selectedAudit ? checklistScore(selectedAudit).level : 1,
+                        complianceScore: selectedAudit ? checklistScore(selectedAudit).score : 0,
+                        // Re-auditing starts from the last saved answers; a first audit starts unticked.
+                        footbathsOperational: selectedAudit?.footbathsOperational ?? false,
+                        vehicleDisinfectionStation: selectedAudit?.vehicleDisinfectionStation ?? false,
+                        quarantineCheckpointActive: selectedAudit?.quarantineCheckpointActive ?? false,
+                        deadSwineDisposalFacility: selectedAudit?.deadSwineDisposalFacility ?? false,
+                        swillFeedingBanEnforced: selectedAudit?.swillFeedingBanEnforced ?? false,
+                        visitorLogCompliance: selectedAudit?.visitorLogCompliance ?? false,
+                        waterChlorination: selectedAudit?.waterChlorination ?? false,
+                        perimeterFencingAudit: selectedAudit?.perimeterFencingAudit ?? false,
                         asfZone: selectedBarangay.riskLevel,
-                        status: selectedAudit?.status || 'compliant',
+                        status: selectedAudit?.status || 'critical',
                         notes: selectedAudit?.notes || '',
                       });
                       setIsAuditModalOpen(true);
@@ -822,128 +840,134 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
 
               {/* The 7 Key Biosecurity & ASF Metric Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                {/* 1. ASF STATUS */}
-                <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-2">
-                  <span className="text-[11px] font-black uppercase tracking-wider text-stone-500">1. ASF STATUS</span>
-                  <div className="flex items-center gap-2">
-                    <span className={`w-3.5 h-3.5 rounded-full ${
-                      selectedBarangay.riskLevel === 'green' ? 'bg-emerald-500' : selectedBarangay.riskLevel === 'yellow' ? 'bg-amber-500' : 'bg-red-500'
-                    }`} />
-                    <span className="text-lg font-black text-stone-900 uppercase">
-                      {selectedBarangay.riskLevel === 'green' ? translateInterfaceText("Green Zone (Free)") : selectedBarangay.riskLevel === 'yellow' ? translateInterfaceText("Yellow Zone (Buffer)") : 'Red Zone (Quarantine)'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-stone-500">
-                    {selectedBarangay.riskLevel === 'green'
-                      ? 'Certified African Swine Fever Free municipal sector'
-                      : selectedBarangay.riskLevel === 'yellow'
-                      ? 'Active biosurveillance & buffer protection zone'
-                      : 'High-risk containment zone with movement ban'}
-                  </p>
-                </div>
+                {summary && (() => {
+                  const zoneTone = summary.zone === 'green' ? 'emerald' : summary.zone === 'yellow' ? 'amber' : 'red';
+                  const dot = summary.zone === 'green' ? 'bg-emerald-500' : summary.zone === 'yellow' ? 'bg-amber-500' : 'bg-red-500';
+                  const pill = summary.zone === 'green' ? 'bg-emerald-100 text-emerald-800' : summary.zone === 'yellow' ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800';
+                  const card = 'bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-2';
+                  const heading = 'text-[11px] font-black uppercase tracking-wider text-stone-500';
+                  return (
+                    <>
+                      {/* 1. ASF zone (official barangay zone) */}
+                      <div className={card}>
+                        <span className={heading}>1. ASF Zone</span>
+                        <div className="flex items-center gap-2">
+                          <span className={`w-3.5 h-3.5 shrink-0 rounded-full ${dot}`} />
+                          <span className="text-base font-black text-stone-900 uppercase leading-tight">{summary.zoneInfo.label}</span>
+                        </div>
+                        <p className="text-xs text-stone-500">{summary.zoneInfo.meaning}</p>
+                      </div>
 
-                {/* 2. Biosecurity Level */}
-                <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-2">
-                  <span className="text-[11px] font-black uppercase tracking-wider text-stone-500">2. Biosecurity Level</span>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xl font-black text-stone-900"><InterfaceText source="Level" />{selectedAudit?.biosecurityLevel ?? 2}
-                    </span>
-                    <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200">
-                      {selectedAudit?.complianceScore ?? 85}% Score
-                    </span>
-                  </div>
-                  <div className="w-full bg-stone-100 rounded-full h-2 overflow-hidden">
-                    <div
-                      className="bg-emerald-600 h-full rounded-full transition-all duration-500"
-                      style={{ width: `${selectedAudit?.complianceScore ?? 85}%` }}
-                    />
-                  </div>
-                  <p className="text-xs text-stone-500">
-                    {(selectedAudit?.complianceScore ?? 85) >= 90 ? 'Advanced Bio-exclusion Standard' : (selectedAudit?.complianceScore ?? 85) >= 70 ? 'Standard Bio-exclusion Standard' : 'Basic / Upgrade Required'}
-                  </p>
-                </div>
+                      {/* 2. Biosecurity level from the latest audit's checklist */}
+                      <div className={card}>
+                        <span className={heading}>2. Biosecurity Level</span>
+                        {summary.audit ? (
+                          <>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xl font-black text-stone-900">Level {summary.level}</span>
+                              <span className={`text-xs font-bold px-2 py-0.5 rounded-lg border ${summary.score! >= 90 ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : summary.score! >= 70 ? 'text-amber-800 bg-amber-50 border-amber-200' : 'text-red-700 bg-red-50 border-red-200'}`}>
+                                {summary.score}% score
+                              </span>
+                            </div>
+                            <div className="w-full bg-stone-100 rounded-full h-2 overflow-hidden" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={summary.score!} aria-label="Checklist score">
+                              <div className={`h-full rounded-full transition-all duration-500 ${summary.score! >= 90 ? 'bg-emerald-600' : summary.score! >= 70 ? 'bg-amber-500' : 'bg-red-500'}`} style={{ width: `${summary.score}%` }} />
+                            </div>
+                            <p className="text-xs text-stone-500">
+                              {summary.checklistGaps.length ? `${8 - summary.checklistGaps.length} of 8 checklist items met` : 'All 8 checklist items met'}
+                              {summary.audit.reviewStatus !== 'approved' && ' · draft, not yet approved'}
+                            </p>
+                          </>
+                        ) : (
+                          <>
+                            <div className="text-xl font-black text-stone-400">Not audited</div>
+                            <p className="text-xs text-stone-500">No inspection saved yet. Use “Conduct Audit” to record one.</p>
+                          </>
+                        )}
+                      </div>
 
-                {/* 3. Registered Swine */}
-                <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-2">
-                  <span className="text-[11px] font-black uppercase tracking-wider text-stone-500">3. Registered Swine</span>
-                  <div className="flex items-center justify-between">
-                    <span className="text-2xl font-black text-stone-900">{selectedSwine.length}</span>
-                    <span className="text-xs text-stone-500 font-semibold">Total Heads</span>
-                  </div>
-                  <p className="text-xs text-stone-500">
-                    {selectedSwine.filter(s => s.farmType === 'backyard').length} Backyard • {selectedSwine.filter(s => s.farmType === 'commercial').length}<InterfaceText source="Commercial" /></p>
-                </div>
+                      {/* 3. Registered swine (live records) */}
+                      <div className={card}>
+                        <span className={heading}>3. Registered Swine</span>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-2xl font-black text-stone-900">{summary.registeredHeads}</span>
+                          <span className="text-xs text-stone-500 font-semibold">{summary.raisers} raiser{summary.raisers === 1 ? '' : 's'}</span>
+                        </div>
+                        <p className="text-xs text-stone-500">
+                          {summary.registeredHeads
+                            ? `${summary.backyardHeads} backyard · ${summary.commercialHeads} commercial${summary.registeredHeads - summary.backyardHeads - summary.commercialHeads > 0 ? ` · ${summary.registeredHeads - summary.backyardHeads - summary.commercialHeads} unclassified` : ''}`
+                            : 'No live swine registered.'}
+                        </p>
+                      </div>
 
-                {/* 4. Affected Swine */}
-                <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-2">
-                  <span className="text-[11px] font-black uppercase tracking-wider text-stone-500">4. Affected Swine</span>
-                  <div className="flex items-center justify-between">
-                    <span className={`text-2xl font-black ${selectedAffectedCount > 0 ? 'text-red-600' : 'text-emerald-700'}`}>
-                      {selectedAffectedCount}
-                    </span>
-                    <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
-                      selectedAffectedCount > 0 ? 'bg-red-100 text-red-800' : 'bg-emerald-100 text-emerald-800'
-                    }`}>
-                      {selectedAffectedCount > 0 ? 'Under Quarantine' : 'Zero Reported'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-stone-500">
-                    {selectedAffectedCount > 0 ? 'Sick / quarantined / suspected hog heads' : 'All herds verified healthy with no symptoms'}
-                  </p>
-                </div>
+                      {/* 4. Affected swine */}
+                      <div className={card}>
+                        <span className={heading}>4. Affected Swine</span>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={`text-2xl font-black ${summary.affectedHeads ? 'text-red-600' : 'text-stone-900'}`}>{summary.affectedHeads}</span>
+                          {summary.registeredHeads > 0 && (
+                            <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${summary.affectedHeads ? 'bg-red-100 text-red-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                              {summary.affectedHeads ? 'Action needed' : 'None recorded'}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-stone-500">{summary.healthText}</p>
+                      </div>
 
-                {/* 5. Ready for Take-Off */}
-                <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-2">
-                  <span className="text-[11px] font-black uppercase tracking-wider text-stone-500">5. Ready for Take-Off</span>
-                  <div className="flex items-center justify-between">
-                    <span className="text-2xl font-black text-amber-700">{selectedReadyCount}</span>
-                    <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">
-                      Market-Ready
-                    </span>
-                  </div>
-                  <p className="text-xs text-stone-500">
-                    Heads eligible for official shipping / sale permit
-                  </p>
-                </div>
+                      {/* 5. Ready for take-off */}
+                      <div className={card}>
+                        <span className={heading}>5. Ready for Take-Off</span>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-2xl font-black text-stone-900">{summary.readyEligible}</span>
+                          {summary.readyFlagged > 0 && (
+                            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">
+                              {summary.readyEligible} of {summary.readyFlagged} eligible
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-stone-500">{summary.readyText}</p>
+                      </div>
 
-                {/* 6. Last Inspection */}
-                <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-2">
-                  <span className="text-[11px] font-black uppercase tracking-wider text-stone-500">6. Last Inspection</span>
-                  <div className="text-base font-black text-stone-900 truncate">
-                    {selectedAudit?.auditDate ? selectedAudit.auditDate : 'Pending Initial Audit'}
-                  </div>
-                  <p className="text-xs text-stone-500 truncate"><InterfaceText source="By:" />{selectedAudit?.auditorName || 'MAO Biosecurity Officer'}
-                  </p>
-                </div>
+                      {/* 6. Last inspection */}
+                      <div className={card}>
+                        <span className={heading}>6. Last Inspection</span>
+                        {summary.audit ? (
+                          <>
+                            <div className="text-base font-black text-stone-900">{summary.audit.auditDate}</div>
+                            <p className={`text-xs ${summary.auditStale ? 'font-semibold text-red-700' : 'text-stone-500'}`}>
+                              {summary.auditAgeDays === 0 ? 'Today' : `${summary.auditAgeDays} day${summary.auditAgeDays === 1 ? '' : 's'} ago`}
+                              {summary.auditStale ? ' · overdue (audit every 90 days)' : ''}
+                            </p>
+                            {summary.audit.auditorName && <p className="text-xs text-stone-500 truncate">By {summary.audit.auditorName}</p>}
+                          </>
+                        ) : (
+                          <>
+                            <div className="text-base font-black text-stone-400">None on record</div>
+                            <p className="text-xs text-stone-500">Barangays should be inspected every 90 days.</p>
+                          </>
+                        )}
+                      </div>
 
-                {/* 7. Risk / Zone Status */}
-                <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-2 sm:col-span-2">
-                  <span className="text-[11px] font-black uppercase tracking-wider text-stone-500">7. Risk/Zone Status</span>
-                  <div className="flex items-center gap-2">
-                    <span className={`px-2.5 py-1 rounded-full text-xs font-black uppercase ${
-                      selectedBarangay.riskLevel === 'green'
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : selectedBarangay.riskLevel === 'yellow'
-                        ? 'bg-amber-100 text-amber-800'
-                        : 'bg-red-100 text-red-800'
-                    }`}>
-                      {selectedBarangay.riskLevel}<InterfaceText source="Zone" /></span>
-                    <span className="text-xs font-bold text-stone-800">
-                      {selectedBarangay.riskLevel === 'green'
-                        ? 'Low Risk — Inter-barangay Swine Transit Authorized'
-                        : selectedBarangay.riskLevel === 'yellow'
-                        ? 'Moderate Risk — Strict Buffer Disinfection Checkpoint'
-                        : 'Critical Risk — Complete Swine Movement Quarantine'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-stone-500">
-                    {selectedBarangay.riskLevel === 'green'
-                      ? 'Focal person certified compliance. Swill feeding prohibited under Municipal EO. Shipping allowed with Veterinary Health Certificate.'
-                      : selectedBarangay.riskLevel === 'yellow'
-                      ? 'Heightened biosurveillance active. Disinfection barrier checkpoints operational at all barangay boundary access points.'
-                      : 'Emergency isolation protocol enforced. Transport prohibited. Immediate reporting of dead or symptomatic animals required.'}
-                  </p>
-                </div>
+                      {/* 7. Risk & required actions, all derived from the data above */}
+                      <div className={`${card} sm:col-span-2`}>
+                        <span className={heading}>7. Risk &amp; Required Actions</span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`px-2.5 py-1 rounded-full text-xs font-black uppercase ${pill}`}>{summary.zoneInfo.risk}</span>
+                          <span className={`text-xs font-bold ${summary.status === 'critical' ? 'text-red-700' : summary.status === 'ok' ? 'text-emerald-700' : 'text-stone-800'}`}>
+                            {summary.status === 'critical' ? 'Needs immediate attention' : summary.status === 'ok' ? 'No outstanding issues' : summary.status === 'no_data' ? 'Not enough data yet' : 'Follow-up needed'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-stone-600"><strong>Movement rule:</strong> {summary.zoneInfo.movement}</p>
+                        {summary.findings.length > 0 ? (
+                          <ul className={`list-disc space-y-0.5 pl-5 text-xs ${zoneTone === 'red' ? 'text-red-700' : 'text-stone-700'}`}>
+                            {summary.findings.map(finding => <li key={finding}>{finding}</li>)}
+                          </ul>
+                        ) : (
+                          <p className="text-xs text-emerald-700">Audit is current, checklist complete, and no cases or incidents are open.</p>
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
 
               {/* Biosecurity Checklist Panel for this Barangay */}
@@ -955,106 +979,27 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
                     </h3>
                     <p className="text-xs text-stone-500">Official DA-BAI biosecurity inspection checklist</p>
                   </div>
-                  <span className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-xl"><InterfaceText source="Score:" />{selectedAudit?.complianceScore ?? 85}%
+                  <span className="text-xs font-bold text-stone-700 bg-stone-50 border border-stone-200 px-3 py-1 rounded-xl">
+                    {summary?.audit ? `Score: ${summary.score}% · audited ${summary.audit.auditDate}` : 'Not audited yet'}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
-                  <div className="p-3 rounded-xl border border-stone-200 bg-stone-50 flex items-center gap-2.5">
-                    {selectedAudit?.footbathsOperational !== false ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    ) : (
-                      <XCircle className="w-4 h-4 text-red-500 shrink-0" />
-                    )}
-                    <div>
-                      <div className="text-xs font-bold text-stone-800">Operational Footbaths</div>
-                      <div className="text-[10px] text-stone-500">At farm/pen entry</div>
-                    </div>
-                  </div>
-
-                  <div className="p-3 rounded-xl border border-stone-200 bg-stone-50 flex items-center gap-2.5">
-                    {selectedAudit?.swillFeedingBanEnforced !== false ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    ) : (
-                      <XCircle className="w-4 h-4 text-red-500 shrink-0" />
-                    )}
-                    <div>
-                      <div className="text-xs font-bold text-stone-800">Swill Feeding Ban</div>
-                      <div className="text-[10px] text-stone-500">Zero food scraps</div>
-                    </div>
-                  </div>
-
-                  <div className="p-3 rounded-xl border border-stone-200 bg-stone-50 flex items-center gap-2.5">
-                    {selectedAudit?.vehicleDisinfectionStation ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    ) : (
-                      <XCircle className="w-4 h-4 text-stone-400 shrink-0" />
-                    )}
-                    <div>
-                      <div className="text-xs font-bold text-stone-800">Tire Disinfection Station</div>
-                      <div className="text-[10px] text-stone-500">Vehicle spray barrier</div>
-                    </div>
-                  </div>
-
-                  <div className="p-3 rounded-xl border border-stone-200 bg-stone-50 flex items-center gap-2.5">
-                    {selectedAudit?.quarantineCheckpointActive ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    ) : (
-                      <XCircle className="w-4 h-4 text-stone-400 shrink-0" />
-                    )}
-                    <div>
-                      <div className="text-xs font-bold text-stone-800">Quarantine Checkpoint</div>
-                      <div className="text-[10px] text-stone-500">Active monitoring</div>
-                    </div>
-                  </div>
-
-                  <div className="p-3 rounded-xl border border-stone-200 bg-stone-50 flex items-center gap-2.5">
-                    {selectedAudit?.deadSwineDisposalFacility ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    ) : (
-                      <XCircle className="w-4 h-4 text-stone-400 shrink-0" />
-                    )}
-                    <div>
-                      <div className="text-xs font-bold text-stone-800">Disposal Pit Facility</div>
-                      <div className="text-[10px] text-stone-500">Sanitary burial pit</div>
-                    </div>
-                  </div>
-
-                  <div className="p-3 rounded-xl border border-stone-200 bg-stone-50 flex items-center gap-2.5">
-                    {selectedAudit?.visitorLogCompliance ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    ) : (
-                      <XCircle className="w-4 h-4 text-stone-400 shrink-0" />
-                    )}
-                    <div>
-                      <div className="text-xs font-bold text-stone-800">Visitor Logbook</div>
-                      <div className="text-[10px] text-stone-500">Traceability record</div>
-                    </div>
-                  </div>
-
-                  <div className="p-3 rounded-xl border border-stone-200 bg-stone-50 flex items-center gap-2.5">
-                    {selectedAudit?.waterChlorination ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    ) : (
-                      <XCircle className="w-4 h-4 text-stone-400 shrink-0" />
-                    )}
-                    <div>
-                      <div className="text-xs font-bold text-stone-800">Water Chlorination</div>
-                      <div className="text-[10px] text-stone-500">Disinfected supply</div>
-                    </div>
-                  </div>
-
-                  <div className="p-3 rounded-xl border border-stone-200 bg-stone-50 flex items-center gap-2.5">
-                    {selectedAudit?.perimeterFencingAudit ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    ) : (
-                      <XCircle className="w-4 h-4 text-stone-400 shrink-0" />
-                    )}
-                    <div>
-                      <div className="text-xs font-bold text-stone-800">Perimeter Fence Audit</div>
-                      <div className="text-[10px] text-stone-500">Stray animal exclusion</div>
-                    </div>
-                  </div>
+                  {CHECKLIST_ITEMS.map(item => {
+                    const value = selectedAudit ? selectedAudit[item.key] === true : null;
+                    return (
+                      <div key={String(item.key)} className="p-3 rounded-xl border border-stone-200 bg-stone-50 flex items-center gap-2.5">
+                        {value === null ? (
+                          <span className="w-4 h-4 shrink-0 text-center text-xs font-bold text-stone-400" aria-label="Not audited">—</span>
+                        ) : value ? (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" aria-label="Met" />
+                        ) : (
+                          <XCircle className="w-4 h-4 text-red-500 shrink-0" aria-label="Not met" />
+                        )}
+                        <div className="text-xs font-bold text-stone-800">{item.label}</div>
+                      </div>
+                    );
+                  })}
                 </div>
 
                 {selectedAudit?.notes && (
@@ -1085,9 +1030,10 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {filteredBarangays.map(b => {
                   const audit = barangayAuditMap.get(b.name.toLowerCase());
-                  const score = audit?.complianceScore ?? 75;
-                  const level = audit?.biosecurityLevel ?? (score >= 90 ? 3 : score >= 70 ? 2 : 1);
-                  const isCompliant = score >= 75 && b.riskLevel === 'green';
+                  const computed = audit ? checklistScore(audit) : null;
+                  const score = computed?.score ?? 0;
+                  const level = computed?.level;
+                  const heads = allSwineRecords.filter(item => !item.isArchived && item.barangay?.trim().toLowerCase() === b.name.toLowerCase()).length;
 
                   return (
                     <div
@@ -1143,17 +1089,22 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
                         <div className="mt-4 p-3 rounded-xl bg-stone-50 border border-stone-100 space-y-2">
                           <div className="flex items-center justify-between text-xs">
                             <span className="text-stone-600 font-semibold"><InterfaceText source="Biosecurity Rating" /></span>
-                            <span className="font-extrabold text-stone-900"><InterfaceText source="Level" />{level} ({score}%)
-                            </span>
+                            <span className="font-extrabold text-stone-900">{computed ? `Level ${level} (${score}%)` : 'Not audited'}</span>
                           </div>
 
-                          <div className="w-full h-2 bg-stone-200 rounded-full overflow-hidden">
-                            <div
-                              className={`h-full rounded-full transition-all ${
-                                score >= 85 ? 'bg-emerald-600' : score >= 70 ? 'bg-amber-500' : 'bg-red-500'
-                              }`}
-                              style={{ width: `${Math.min(100, score)}%` }}
-                            />
+                          {computed && (
+                            <div className="w-full h-2 bg-stone-200 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all ${
+                                  score >= 90 ? 'bg-emerald-600' : score >= 70 ? 'bg-amber-500' : 'bg-red-500'
+                                }`}
+                                style={{ width: `${Math.min(100, score)}%` }}
+                              />
+                            </div>
+                          )}
+                          <div className="flex items-center justify-between text-[11px] text-stone-500">
+                            <span>{heads} registered head{heads === 1 ? '' : 's'}</span>
+                            <span>{audit ? `Audited ${audit.auditDate}` : 'No audit on record'}</span>
                           </div>
                         </div>
                       </div>
@@ -1173,55 +1124,58 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
         </>
       )}
 
-      {/* Subtab: Disinfection Checkpoints */}
+      {/* Subtab: Disinfection Checkpoints — taken from each barangay's latest audit */}
       {activeSubTab === 'checkpoints' && (
         <div className="space-y-4">
           <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-3">
-            <h3 className="text-base font-bold text-stone-900">Municipal Disinfection Barrier Network</h3>
-            <p className="text-xs text-stone-500">
-              Active quarantine and vehicle wheel tire spray stations safeguarding Hinunangan from external livestock infection vectors.
-            </p>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
-              <div className="p-4 rounded-2xl border border-emerald-200 bg-emerald-50/50 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-emerald-900 text-sm">Station 1: Poblacion Port/Abattoir</span>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-200 text-emerald-900"><InterfaceText source="Active" /></span>
-                </div>
-                <p className="text-xs text-stone-600">Location: Provincial Highway Junction, Poblacion</p>
-                <div className="text-[11px] text-stone-500 space-y-1">
-                  <div>Equipment: High-pressure power sprayer (Chlorine Dioxide 200ppm)</div>
-                  <div><InterfaceText source="Vehicles disinfected today:" />{" "}<strong className="text-emerald-900">38 trucks/pickups</strong></div>
-                  <div>Officer in Charge: SPO2 Dan Salvador & MAO Team</div>
-                </div>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-stone-900">Disinfection &amp; Quarantine Checkpoints</h3>
+                <p className="text-xs text-stone-500">
+                  From each barangay's latest saved audit: whether a vehicle disinfection station and a quarantine checkpoint were found operating. Update them by conducting an audit.
+                </p>
               </div>
-
-              <div className="p-4 rounded-2xl border border-emerald-200 bg-emerald-50/50 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-emerald-900 text-sm">Station 2: Labrador South Bridge</span>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-200 text-emerald-900"><InterfaceText source="Active" /></span>
-                </div>
-                <p className="text-xs text-stone-600">Location: Boundary Bridge between Labrador & Silago Road</p>
-                <div className="text-[11px] text-stone-500 space-y-1">
-                  <div>Equipment: Tire bath ramp + automatic sensor misting</div>
-                  <div><InterfaceText source="Vehicles disinfected today:" />{" "}<strong className="text-emerald-900">54 vehicles</strong></div>
-                  <div>Officer in Charge: Juan Dela Cruz (Focal)</div>
-                </div>
-              </div>
-
-              <div className="p-4 rounded-2xl border border-amber-200 bg-amber-50/50 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-amber-900 text-sm">Station 3: Calag-itan Buffer Checkpoint</span>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-200 text-amber-900">Yellow Buffer</span>
-                </div>
-                <p className="text-xs text-stone-600">Location: North Boundary Checkpoint, Calag-itan</p>
-                <div className="text-[11px] text-stone-500 space-y-1">
-                  <div>Equipment: Manual backpack sprayer + foot disinfectant bath</div>
-                  <div><InterfaceText source="Vehicles disinfected today:" />{" "}<strong className="text-amber-900">22 livestock haulers</strong></div>
-                  <div>Officer in Charge: Rodrigo Balagao (Focal)</div>
-                </div>
+              <div className="flex flex-wrap gap-2 text-[11px] font-bold">
+                <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-emerald-800">{checkpointRows.filter(row => row.vehicle && row.quarantine).length} with both</span>
+                <span className="rounded-full bg-amber-100 px-2.5 py-1 text-amber-900">{checkpointRows.filter(row => row.audit && !(row.vehicle && row.quarantine)).length} incomplete</span>
+                <span className="rounded-full bg-stone-100 px-2.5 py-1 text-stone-700">{checkpointRows.filter(row => !row.audit).length} not audited</span>
               </div>
             </div>
+            {checkpointRows.length === 0 ? (
+              <p className="py-6 text-center text-xs text-stone-500">No barangays available for your account.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-stone-200 text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                      <th className="px-2 py-2">Barangay</th>
+                      <th className="px-2 py-2">Zone</th>
+                      <th className="px-2 py-2">Vehicle disinfection</th>
+                      <th className="px-2 py-2">Quarantine checkpoint</th>
+                      <th className="px-2 py-2">Footbaths</th>
+                      <th className="px-2 py-2">Audited</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100">
+                    {checkpointRows.map(row => {
+                      const mark = (value: boolean | null) => value === null
+                        ? <span className="text-stone-400">—</span>
+                        : value ? <span className="font-semibold text-emerald-700">✓ Operating</span> : <span className="font-semibold text-red-600">✗ Not found</span>;
+                      return (
+                        <tr key={row.barangay.id} className="cursor-pointer hover:bg-stone-50" onClick={() => { setSelectedBarangayId(row.barangay.id); setShowAllGrid(false); setActiveSubTab('audits'); }}>
+                          <td className="px-2 py-2 font-semibold text-stone-900">{row.barangay.name}</td>
+                          <td className="px-2 py-2 capitalize">{row.barangay.riskLevel}</td>
+                          <td className="px-2 py-2">{mark(row.vehicle)}</td>
+                          <td className="px-2 py-2">{mark(row.quarantine)}</td>
+                          <td className="px-2 py-2">{mark(row.footbath)}</td>
+                          <td className="px-2 py-2 text-stone-500">{row.audit ? row.audit.auditDate : 'Not audited'}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1332,7 +1286,13 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
                   <label className="block text-xs font-bold text-stone-700 mb-1">Target Barangay *</label>
                   <select
                     value={auditForm.barangay}
-                    onChange={e => setAuditForm({ ...auditForm, barangay: e.target.value })}
+                    onChange={e => {
+                      // The audit records the barangay's official zone at the time of inspection.
+                      const zone = barangays.find(b => b.name === e.target.value)?.riskLevel || auditForm.asfZone;
+                      const updated = { ...auditForm, barangay: e.target.value, asfZone: zone };
+                      const { score, level, status } = calculateScore(updated);
+                      setAuditForm({ ...updated, complianceScore: score, biosecurityLevel: level, status });
+                    }}
                     className="w-full px-3 py-2 text-xs border border-stone-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none bg-white font-medium"
                   >
                     {barangays.map(b => (

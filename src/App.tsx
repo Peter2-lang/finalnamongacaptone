@@ -1049,6 +1049,7 @@ export default function App() {
             {activeTab === 'biosecurity' && (
               <BarangayBiosecurity
                 barangays={barangays}
+                swineList={swineList}
                 currentUser={currentUser}
                 currentRole={displayRole}
                 onRefresh={refreshAllData}

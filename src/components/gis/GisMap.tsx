@@ -4,6 +4,7 @@ import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText'
 import 'leaflet/dist/leaflet.css';
 import {escapeHtml} from '../../utils/exportEncoding';
 import { MapNavigationControls } from './MapNavigationControls';
+import { DensityHeatLayer, HEAT_GRADIENT_CSS, type HeatPoint } from './densityHeatLayer';
 import type { LiveFix } from '../../hooks/useLiveLocation';
 import { useApiSettings } from '../../services/apiSettings.ts';
 import React, { Component, Suspense, lazy, useEffect, useRef, useState, useCallback, useMemo } from 'react';
@@ -384,6 +385,32 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
     return generateHeatmapPoints(heatmapBarangayMetrics, heatmapMode);
   }, [heatmapBarangayMetrics, heatmapMode]);
 
+  // Density points come only from records with real GPS: one weighted point per pig (or per
+  // farmer). Records without GPS cannot be placed honestly and are counted in the legend instead.
+  const densityPoints = useMemo(() => {
+    const monthAgo = Date.now() - 30 * 86400000;
+    const included = heatmapSwine.filter(s => !s.isArchived && (
+      heatmapMode === 'ready_to_sell' ? s.readyToSell
+        : heatmapMode === 'breeding_boar' ? s.swineType === 'boar'
+          : heatmapMode === 'registry_activity' ? Date.parse(s.registeredAt || '') >= monthAgo
+            : true));
+    const located = included.filter(s => hasValidGisLocation(s));
+    let points: HeatPoint[];
+    if (heatmapMode === 'farmer_density') {
+      const farms = new Map<string, HeatPoint>();
+      for (const s of located) {
+        const key = `${(s.farmerName || '').trim().toLowerCase()}|${s.barangay}`;
+        if (!farms.has(key)) farms.set(key, { lat: s.latitude, lng: s.longitude, weight: 1 });
+      }
+      points = [...farms.values()];
+    } else {
+      points = located.map(s => ({ lat: s.latitude, lng: s.longitude, weight: 1 }));
+    }
+    return { points, total: included.length, withoutGps: included.length - located.length, unit: heatmapMode === 'farmer_density' ? 'farm' : 'head' };
+  }, [heatmapSwine, heatmapMode]);
+  const [heatPeak, setHeatPeak] = useState(0);
+  const densityLayerRef = useRef<DensityHeatLayer | null>(null);
+
   // Swine with valid GPS coordinates
   const swineWithGps = useMemo(() => {
     return filteredSwineRecords.filter(
@@ -673,74 +700,26 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
     if (!scopedBarangay) lastFittedScopeRef.current = '';
   }, [showBoundaries, showLabels, boundaryOpacity, authorizedBarangayName, allBarangayMetrics, heatmapBarangayMetrics, handleBarangayClick, selectedBarangay, selectedBarangayFilter, showHeatmap, heatmapMode]);
 
-  // 3. Render Heatmap Layer (Multi-layer soft radial gradient heatmap matching professional style)
+  // 3. Kernel-density heatmap (canvas), the technique used by Google Maps / Mapbox heatmaps.
   useEffect(() => {
-    if (!heatmapLayerGroupRef.current) return;
-    heatmapLayerGroupRef.current.clearLayers();
-
-    if (!showHeatmap) return;
-
-    heatmapData.points.forEach(pt => {
-      const radius = Math.max(160, Math.min(750, pt.intensity * 700));
-      const intensity = pt.intensity;
-
-      if (heatmapMode === 'swine_density') {
-        L.circle([pt.lat, pt.lng], {
-          radius: Math.max(180, radius),
-          fillColor: getPopulationClassColor(pt.populationClass),
-          fillOpacity: heatmapOpacity,
-          color: '#ffffff',
-          opacity: 0.75,
-          weight: 1,
-        }).addTo(heatmapLayerGroupRef.current!);
-        return;
-      }
-
-      // 1. Outer Halo (Teal/Green gradient layer)
-      if (intensity >= 0.1) {
-        L.circle([pt.lat, pt.lng], {
-          radius: radius * 1.5,
-          fillColor: '#10b981',
-          fillOpacity: heatmapOpacity * 0.22,
-          color: 'transparent',
-          weight: 0,
-        }).addTo(heatmapLayerGroupRef.current!);
-      }
-
-      // 2. Mid Transition (Yellow/Amber gradient layer)
-      if (intensity >= 0.35) {
-        L.circle([pt.lat, pt.lng], {
-          radius: radius * 1.0,
-          fillColor: '#eab308',
-          fillOpacity: heatmapOpacity * 0.40,
-          color: 'transparent',
-          weight: 0,
-        }).addTo(heatmapLayerGroupRef.current!);
-      }
-
-      // 3. Inner Hot Zone (Orange gradient layer)
-      if (intensity >= 0.65) {
-        L.circle([pt.lat, pt.lng], {
-          radius: radius * 0.6,
-          fillColor: '#f97316',
-          fillOpacity: heatmapOpacity * 0.65,
-          color: 'transparent',
-          weight: 0,
-        }).addTo(heatmapLayerGroupRef.current!);
-      }
-
-      // 4. Core Hotspot (Crimson Red gradient layer)
-      if (intensity >= 0.85) {
-        L.circle([pt.lat, pt.lng], {
-          radius: radius * 0.3,
-          fillColor: '#dc2626',
-          fillOpacity: heatmapOpacity * 0.88,
-          color: 'transparent',
-          weight: 0,
-        }).addTo(heatmapLayerGroupRef.current!);
-      }
-    });
-  }, [showHeatmap, heatmapData, heatmapOpacity, heatmapMode]);
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    if (!showHeatmap) {
+      densityLayerRef.current?.remove();
+      densityLayerRef.current = null;
+      setHeatPeak(0);
+      return;
+    }
+    if (!densityLayerRef.current) {
+      // ~350 m kernel: about the spread of a purok, so neighbouring farms merge into one hotspot.
+      densityLayerRef.current = new DensityHeatLayer({ radiusMeters: 350, opacity: heatmapOpacity, minRadiusPx: 14, maxRadiusPx: 80 });
+      densityLayerRef.current.onDraw = peak => setHeatPeak(peak);
+      densityLayerRef.current.addTo(map);
+    }
+    densityLayerRef.current.setPoints(densityPoints.points);
+  }, [showHeatmap, densityPoints]);
+  useEffect(() => { densityLayerRef.current?.setOpacity(Math.min(1, heatmapOpacity + 0.35)); }, [heatmapOpacity]);
+  useEffect(() => () => { densityLayerRef.current?.remove(); densityLayerRef.current = null; }, []);
 
   // Render Dropped Manual Pin Marker
   useEffect(() => {
@@ -1548,50 +1527,19 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
                 <div className="pt-2 border-t border-stone-800 space-y-1.5">
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] text-stone-400 font-semibold uppercase tracking-wider">
-                      {heatmapMode === 'swine_density' ? 'REGISTERED SWINE POPULATION' : `HEATMAP DENSITY RANGE (${heatmapMode.replace('_', ' ').toUpperCase()})`}
+                      {({ swine_density: 'Swine density', farmer_density: 'Farm density', ready_to_sell: 'Ready-to-sell density', breeding_boar: 'Breeding boar density', registry_activity: 'New registrations (30 days)' } as Record<string, string>)[heatmapMode] || 'Density'}
                     </span>
                   </div>
-                  {heatmapMode === 'swine_density' ? (
-                    <>
-                      <div className="space-y-1 text-[10px] text-stone-300">
-                        <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#dc2626]" />Very high (61+)</div>
-                        <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#eab308]" />High (31–60)</div>
-                        <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#8b5cf6]" />Moderate (11–30)</div>
-                        <div className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full bg-[#22c55e]" />Low (1–10); zero = no heat</div>
-                      </div>
-                      <p className="text-[10px] text-stone-400">Colors show active registered swine counts in the selected classifications.</p>
-                    </>
-                  ) : (
-                    <>
-                      <div className="h-2.5 w-full rounded-md bg-gradient-to-r from-[#10b981] via-[#facc15] via-[#fb923c] to-[#dc2626]" />
-                      <div className="space-y-1 text-[10px] text-stone-300 pt-1">
-                    <div className="flex items-center justify-between">
-                      <span className="flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-full bg-[#10b981]" /> Low Density
-                      </span>
-                      <strong className="text-emerald-400">
-                        {heatmapData.minVal} – {Math.round(heatmapData.minVal + (heatmapData.maxVal - heatmapData.minVal) * 0.33)}
-                      </strong>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-full bg-[#facc15]" /> Medium Density
-                      </span>
-                      <strong className="text-yellow-400">
-                        {Math.round(heatmapData.minVal + (heatmapData.maxVal - heatmapData.minVal) * 0.33) + 1} – {Math.round(heatmapData.minVal + (heatmapData.maxVal - heatmapData.minVal) * 0.66)}
-                      </strong>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-full bg-[#dc2626]" /> High Concentration
-                      </span>
-                      <strong className="text-red-400">
-                        {Math.round(heatmapData.minVal + (heatmapData.maxVal - heatmapData.minVal) * 0.66) + 1} – {heatmapData.maxVal}
-                      </strong>
-                    </div>
+                  <div className="h-2.5 w-full rounded-md" style={{ background: HEAT_GRADIENT_CSS }} aria-hidden="true" />
+                  <div className="flex items-center justify-between text-[10px] text-stone-300">
+                    <span>Low</span>
+                    <span>{heatPeak > 0 ? `Hottest ≈ ${heatPeak} ${densityPoints.unit}${heatPeak === 1 ? '' : 's'} within ~350 m` : 'No mapped points in view'}</span>
+                    <span>High</span>
                   </div>
-                    </>
-                  )}
+                  <p className="text-[10px] text-stone-400">
+                    {densityPoints.points.length} {densityPoints.unit}{densityPoints.points.length === 1 ? '' : 's'} mapped from GPS
+                    {densityPoints.withoutGps > 0 ? ` · ${densityPoints.withoutGps} without GPS not shown` : ''}. Colours rescale to what is on screen.
+                  </p>
                 </div>
               )}
             </div>
@@ -1634,8 +1582,47 @@ class GoogleMapErrorBoundary extends React.Component<GoogleMapErrorBoundaryProps
   }
 }
 
+const GOOGLE_UNAVAILABLE_KEY = 'da_google_maps_unavailable';
+/**
+ * When the Google Maps key is over quota or rejected, Google calls window.gm_authFailure and
+ * pins a "quota reached" banner to the top of <body> that stays on every page. Remove that
+ * banner, remember the failure for this session and keep using the offline (Leaflet) map.
+ */
+function removeGoogleQuotaBanner() {
+  for (const element of Array.from(document.body.children)) {
+    const text = (element.textContent || '').trim();
+    if (/^Google Maps Platform (quota|rejected|billing)|This page can't load Google Maps correctly/i.test(text) && !element.querySelector('[data-gis-print-container]')) element.remove();
+  }
+}
+export function googleMapsUnavailable(): boolean {
+  try { return sessionStorage.getItem(GOOGLE_UNAVAILABLE_KEY) === '1'; } catch { return false; }
+}
+
 export const GisMap: React.FC<GisMapProps> = props => {
   const [engine, setEngine] = useState<'google' | 'leaflet'>('leaflet');
+  const [googleNotice, setGoogleNotice] = useState('');
+  useEffect(() => {
+    const failed = () => {
+      try { sessionStorage.setItem(GOOGLE_UNAVAILABLE_KEY, '1'); } catch { /* optional */ }
+      setEngine('leaflet');
+      setGoogleNotice('Google Maps is unavailable right now (usage limit reached). Showing the offline map instead.');
+      setTimeout(removeGoogleQuotaBanner, 0);
+      setTimeout(removeGoogleQuotaBanner, 1500);
+    };
+    (window as any).gm_authFailure = failed;
+    // The banner is added asynchronously; clear it whenever it appears.
+    const observer = new MutationObserver(() => { if (googleMapsUnavailable()) removeGoogleQuotaBanner(); });
+    observer.observe(document.body, { childList: true });
+    return () => observer.disconnect();
+  }, []);
+  const switchToGoogle = () => {
+    if (googleMapsUnavailable()) {
+      setGoogleNotice('Google Maps is unavailable right now (usage limit reached). The offline map has the same data.');
+      return;
+    }
+    setGoogleNotice('');
+    setEngine('google');
+  };
   const authorized = filterSwineByAuthorization(props.swineList, props.currentRole || props.currentUser?.role, props.currentUser?.assignedBarangay);
   const missing = authorized.filter(s => !s.isArchived && !hasValidGisLocation(s)).length;
   return <div className="relative h-full min-h-[500px] w-full">
@@ -1648,6 +1635,10 @@ export const GisMap: React.FC<GisMapProps> = props => {
           <GoogleGisMap {...props} onSwitchToLeaflet={() => setEngine('leaflet')} />
         </Suspense>
       </GoogleMapErrorBoundary>
-    ) : <LeafletGisMap {...props} onSwitchToGoogle={() => setEngine('google')} />}
+    ) : <LeafletGisMap {...props} onSwitchToGoogle={switchToGoogle} />}
+    {googleNotice && <div role="status" className="absolute inset-x-2 bottom-10 z-50 mx-auto flex max-w-md items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 shadow-lg">
+      <span className="flex-1">{googleNotice}</span>
+      <button type="button" aria-label="Dismiss" onClick={() => setGoogleNotice('')} className="font-bold">×</button>
+    </div>}
   </div>;
 };
