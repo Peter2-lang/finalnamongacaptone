@@ -17,7 +17,7 @@ import { resolveSwineReadFilters, agentMayReadSwine } from './swineReadScope.ts'
 import { canArchiveSwineRecord, canPermanentlyDeleteSwineRecord } from './swineArchivePermissions.ts';
 import { hasVerifiableSourceAttachment, isLegalDocument, mutateLegalDocument } from '../db/legalDocuments.ts';
 import express from 'express';
-import { getDatabaseDiagnostic } from '../db/diagnostics.ts';
+import { getDatabaseDiagnostic, getDatabaseRootCauseMessage } from '../db/diagnostics.ts';
 import { getDatabaseConnectionInfo, getDatabasePoolConfig } from '../db/poolConfig.ts';
 import { getSchemaProbeFailure, verifyDatabaseSchema } from './databaseHealth.ts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -227,7 +227,8 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
       if (isPublicRoute) return next();
       console.error('[AUTH] protected_request_validation_failed', {
         path: req.path,
-        message: error instanceof Error ? error.message : 'Unknown authentication validation error',
+        message: error instanceof Error ? error.message.split('\n')[0].slice(0, 200) : 'Unknown authentication validation error',
+        cause: getDatabaseRootCauseMessage(error),
         code: getDatabaseErrorCode(error),
       });
       return res.status(503).json({ success: false, error: 'Unable to validate Supabase Auth session.' });

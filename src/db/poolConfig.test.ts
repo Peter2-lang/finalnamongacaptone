@@ -33,9 +33,19 @@ test('pg cannot override CA or verification through any supported SSL URI switch
     assert.equal(ssl.checkServerIdentity, checkServerIdentity);
     assert.equal(ssl.ca, parseDatabaseCa(ca));
     assert.equal(config.sslnegotiation, 'postgres');
-    assert.equal(config.max, 1);
+    assert.equal(config.max, new URL(url).port === '6543' ? 4 : 1);
     assert.equal(config.statement_timeout, 8000);
   }
+});
+
+test('pool size: several connections through the transaction pooler, one for session/direct, override wins', () => {
+  const pooler = 'postgresql://postgres.ref:secret@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres';
+  const session = 'postgresql://postgres.ref:secret@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres';
+  assert.equal(getDatabasePoolConfig({ DATABASE_URL: pooler, VERCEL: '1' }).max, 4);
+  assert.equal(getDatabasePoolConfig({ DATABASE_URL: session, VERCEL: '1' }).max, 1);
+  assert.equal(getDatabasePoolConfig({ DATABASE_URL: pooler, VERCEL: '1', DATABASE_POOL_MAX: '2' }).max, 2);
+  assert.equal(getDatabasePoolConfig({ DATABASE_URL: pooler, VERCEL: '1', DATABASE_POOL_MAX: '99' }).max, 4);
+  assert.equal(getDatabasePoolConfig({ DATABASE_URL: pooler }).max, 5);
 });
 
 test('default Node trust is preserved when no custom CA is configured', () => {

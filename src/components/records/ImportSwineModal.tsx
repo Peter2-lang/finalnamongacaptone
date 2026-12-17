@@ -787,7 +787,7 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
 
           {sourceNotice && (
             <div role="status" className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-900 text-xs">
-              <p className="font-bold">Backup converted</p>
+              <p className="font-bold">File prepared for import</p>
               <p className="mt-0.5 text-emerald-800">{sourceNotice}</p>
             </div>
           )}
@@ -1482,14 +1482,15 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-stone-100 font-medium text-stone-800">
-                      {filteredValidationResults.slice(0, 100).map(res => {
+                      {filteredValidationResults.slice(0, 100).map((res, resultIndex) => {
                         const rec = res.mappedRecord;
+                        const headLabel = String(rec.notes || '').match(/Head (\d+) of (\d+)/);
                         const hasErrors = !res.isValid;
                         const hasWarnings = res.warnings.length > 0;
 
                         return (
                           <tr
-                            key={res.rowNumber}
+                            key={`${res.rowNumber}-${rec.id || resultIndex}`}
                             className={`hover:bg-stone-50 transition ${
                               hasErrors
                                 ? 'bg-rose-50/50'
@@ -1500,6 +1501,7 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
                           >
                             <td className="py-2 px-3 font-mono text-[11px] text-stone-500">
                               #{res.rowNumber}
+                              {headLabel && <span className="block text-[10px] text-stone-400">head {headLabel[1]}/{headLabel[2]}</span>}
                             </td>
 
                             <td className="py-2 px-3">

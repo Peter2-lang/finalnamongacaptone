@@ -1,0 +1,26 @@
+import { chromium } from '@playwright/test';
+import { fixture } from './support/sessionFixture';
+// Uploads a barangay-style CSV and checks that columns auto-fill and rows validate.
+const file = process.argv[2];
+const base = process.argv[3] || 'http://127.0.0.1:4173';
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
+const page = await (await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1366, height: 900 } })).newPage();
+await page.addInitScript('window.__name=(f)=>f;');
+await fixture(page, 'admin');
+const errors: string[] = [];
+page.on('pageerror', error => errors.push(error.message));
+await page.goto(`${base}/records`);
+await page.getByText('More actions').first().click();
+await page.getByText('Import JSON / Records File').click();
+await page.locator('input[type=file]').first().setInputFiles(file);
+await page.waitForTimeout(2500);
+const body = await page.locator('[role=dialog]').last().innerText();
+console.log('mapping summary:', body.match(/\d+\s+(Matched|New|Ignored)[^\n]*/g));
+await page.screenshot({ path: '/home/claude/bk/import-mapping.png', fullPage: false });
+await page.getByRole('button', { name: /validat|next|proceed|continue/i }).last().click();
+await page.waitForTimeout(2500);
+const validation = await page.locator('[role=dialog]').last().innerText();
+console.log('validation:', validation.match(/\d+\s*(valid|invalid|error|records|rows|warning)[^\n]{0,40}/gi)?.slice(0, 8));
+await page.screenshot({ path: '/home/claude/bk/import-validation.png', fullPage: false });
+console.log('errors:', errors);
+await browser.close();
