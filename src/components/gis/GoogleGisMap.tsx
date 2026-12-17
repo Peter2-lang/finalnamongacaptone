@@ -213,11 +213,12 @@ export const GoogleGisMap: React.FC<GoogleGisMapProps> = ({
   const [mapType, setMapType] = useState<'hybrid' | 'roadmap' | 'satellite' | 'terrain'>('hybrid');
 
   // Layer Visibility Toggles
-  const [showBoundaries, setShowBoundaries] = useState<boolean>(true);
-  const [showSwinePins, setShowSwinePins] = useState<boolean>(true);
-  const [showFarmerPins, setShowFarmerPins] = useState<boolean>(true);
-  const [showLabels, setShowLabels] = useState<boolean>(true);
-  const [showAsfZones, setShowAsfZones] = useState<boolean>(true);
+  // Every layer starts unchecked (same as the offline map); the user turns on what they need.
+  const [showBoundaries, setShowBoundaries] = useState<boolean>(false);
+  const [showSwinePins, setShowSwinePins] = useState<boolean>(false);
+  const [showFarmerPins, setShowFarmerPins] = useState<boolean>(false);
+  const [showLabels, setShowLabels] = useState<boolean>(false);
+  const [showAsfZones, setShowAsfZones] = useState<boolean>(false);
   const [showHeatmap, setShowHeatmap] = useState<boolean>(false);
   const [heatmapMode, setHeatmapMode] = useState<HeatmapMode>('swine_density');
   const [heatmapClasses, setHeatmapClasses] = useState<SwineHeatmapClass[] | null>(null);
@@ -550,7 +551,7 @@ export const GoogleGisMap: React.FC<GoogleGisMapProps> = ({
       </div>
 
       {/* Search & tools */}
-      <div className="pointer-events-auto flex min-w-0 flex-wrap items-center justify-start gap-1.5 sm:justify-end lg:max-w-[78%]">
+      <div className="pointer-events-auto flex min-w-0 flex-wrap items-center justify-start gap-1 sm:gap-1.5 sm:justify-end lg:max-w-[78%]">
         {onPickLocation && currentRole !== 'agent' && currentRole !== 'landing' && (
           <button type="button" onClick={() => setIsManualPinMode(value => !value)} aria-pressed={isManualPinMode}
             aria-label={isManualPinMode ? translateInterfaceText("Pin Mode Active") : translateInterfaceText("Select Location for Registration")}
@@ -627,7 +628,7 @@ export const GoogleGisMap: React.FC<GoogleGisMapProps> = ({
             type="button"
             aria-pressed={mapType === 'hybrid'}
             onClick={() => setMapType('hybrid')}
-            className={`h-8 px-2 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-medium transition cursor-pointer ${
+            className={`h-8 px-1.5 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-medium transition cursor-pointer ${
               mapType === 'hybrid' ? 'bg-emerald-600 text-white' : 'text-stone-300 hover:text-white'
             }`}
           ><span className="sm:hidden">Sat</span><span className="hidden sm:inline"><InterfaceText source="Satellite" /></span></button>
@@ -635,7 +636,7 @@ export const GoogleGisMap: React.FC<GoogleGisMapProps> = ({
             type="button"
             aria-pressed={mapType === 'roadmap'}
             onClick={() => setMapType('roadmap')}
-            className={`h-8 px-2 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-medium transition cursor-pointer ${
+            className={`h-8 px-1.5 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-medium transition cursor-pointer ${
               mapType === 'roadmap' ? 'bg-emerald-600 text-white' : 'text-stone-300 hover:text-white'
             }`}
           >
@@ -645,7 +646,7 @@ export const GoogleGisMap: React.FC<GoogleGisMapProps> = ({
             type="button"
             aria-pressed={mapType === 'terrain'}
             onClick={() => setMapType('terrain')}
-            className={`h-8 px-2 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-medium transition cursor-pointer ${
+            className={`h-8 px-1.5 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-medium transition cursor-pointer ${
               mapType === 'terrain' ? 'bg-emerald-600 text-white' : 'text-stone-300 hover:text-white'
             }`}
           >
@@ -820,40 +821,40 @@ export const GoogleGisMap: React.FC<GoogleGisMapProps> = ({
             <label className="text-[11px] font-semibold text-stone-400 uppercase tracking-wider block mb-1">
               Display Layers
             </label>
-            <label className="flex items-center justify-between text-stone-300 hover:text-white cursor-pointer py-0.5">
+            <label className="flex min-h-9 items-center justify-between gap-3 text-stone-300 hover:text-white cursor-pointer py-1">
               <span>Barangay Polygons</span>
               <input
                 type="checkbox"
                 checked={showBoundaries}
                 onChange={e => setShowBoundaries(e.target.checked)}
-                className="w-3.5 h-3.5 rounded accent-emerald-500 cursor-pointer"
+                className="h-5 w-5 shrink-0 rounded accent-emerald-500 cursor-pointer"
               />
             </label>
-            <label className="flex items-center justify-between text-stone-300 hover:text-white cursor-pointer py-0.5">
+            <label className="flex min-h-9 items-center justify-between gap-3 text-stone-300 hover:text-white cursor-pointer py-1">
               <span>Swine Locations (🐖)</span>
               <input
                 type="checkbox"
                 checked={showSwinePins}
                 onChange={e => setShowSwinePins(e.target.checked)}
-                className="w-3.5 h-3.5 rounded accent-emerald-500 cursor-pointer"
+                className="h-5 w-5 shrink-0 rounded accent-emerald-500 cursor-pointer"
               />
             </label>
-            <label className="flex items-center justify-between text-stone-300 hover:text-white cursor-pointer py-0.5">
+            <label className="flex min-h-9 items-center justify-between gap-3 text-stone-300 hover:text-white cursor-pointer py-1">
               <span>Farmer Locations (👤)</span>
               <input
                 type="checkbox"
                 checked={showFarmerPins}
                 onChange={e => setShowFarmerPins(e.target.checked)}
-                className="w-3.5 h-3.5 rounded accent-emerald-500 cursor-pointer"
+                className="h-5 w-5 shrink-0 rounded accent-emerald-500 cursor-pointer"
               />
             </label>
-            <label className="flex items-center justify-between text-stone-300 hover:text-white cursor-pointer py-0.5">
+            <label className="flex min-h-9 items-center justify-between gap-3 text-stone-300 hover:text-white cursor-pointer py-1">
               <span>Barangay Labels</span>
               <input
                 type="checkbox"
                 checked={showLabels}
                 onChange={e => setShowLabels(e.target.checked)}
-                className="w-3.5 h-3.5 rounded accent-emerald-500 cursor-pointer"
+                className="h-5 w-5 shrink-0 rounded accent-emerald-500 cursor-pointer"
               />
             </label>
           </div>
@@ -902,10 +903,12 @@ export const GoogleGisMap: React.FC<GoogleGisMapProps> = ({
 
           <GoogleMapOverlays>
             {/* 1. Barangay Cadastral Boundaries (Filtered by Authorization) */}
-            {showBoundaries &&
+            {/* One barangay in scope (focal account or Barangay Scope filter): only its outline is
+                drawn, even with the Barangay Polygons layer off. */}
+            {(showBoundaries || Boolean(authorizedBarangayName) || selectedBarangayFilter !== 'all') &&
               HINUNANGAN_BARANGAYS.map(b => {
-                // Focal Person Restriction: Render ONLY their assigned barangay
-                if (authorizedBarangayName && b.name.toLowerCase() !== authorizedBarangayName.toLowerCase()) {
+                const scopedBarangay = (authorizedBarangayName || (selectedBarangayFilter !== 'all' ? selectedBarangayFilter : '')).toLowerCase();
+                if (scopedBarangay && b.name.toLowerCase() !== scopedBarangay) {
                   return null;
                 }
 

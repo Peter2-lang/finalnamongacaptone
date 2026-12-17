@@ -1,4 +1,4 @@
-import {usePagePreference,text,tagQuery,choice} from '../../hooks/usePagePreference';
+import {usePagePreference,text,tagQuery,choice,flag} from '../../hooks/usePagePreference';
 import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
 import 'leaflet/dist/leaflet.css';
@@ -147,7 +147,7 @@ const createBarangayTextLabel = (
 };
 
 /** Shared size for map toolbar buttons: 36px tall, icon-only on phones, labelled on wide screens. */
-const TOOL_BUTTON = 'h-9 min-w-9 px-2 sm:px-2.5 rounded-xl border shadow-md backdrop-blur-md inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition cursor-pointer';
+const TOOL_BUTTON = 'h-9 min-w-9 px-1.5 sm:px-2.5 rounded-xl border shadow-md backdrop-blur-md inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition cursor-pointer';
 
 export interface GisMapProps {
   syncStatus?: string;
@@ -195,6 +195,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
   const heatmapLayerGroupRef = useRef<L.LayerGroup | null>(null);
   const droppedPinMarkerRef = useRef<L.Marker | null>(null);
   const droppedPinLayerRef = useRef<L.LayerGroup | null>(null);
+  const lastFittedScopeRef = useRef('');
   // Live "you are here" GPS marker and accuracy circle; the map follows it until the user drags.
   const liveDotRef = useRef<L.CircleMarker | null>(null);
   const liveAccuracyRef = useRef<L.Circle | null>(null);
@@ -248,11 +249,12 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
   const [currentZoom, setCurrentZoom] = useState<number>(13);
 
   // Layer Visibility
-  const [showBoundaries, setShowBoundaries] = useState<boolean>(true);
-  const [showSwinePins, setShowSwinePins] = useState<boolean>(true);
-  const [showFarmerPins, setShowFarmerPins] = useState<boolean>(true);
-  const [showLabels, setShowLabels] = useState<boolean>(true);
-  const [showHeatmap, setShowHeatmap] = useState<boolean>(false);
+  // Every layer starts unchecked; whatever the user turns on is remembered for this session.
+  const [showBoundaries, setShowBoundaries] = usePagePreference<boolean>(preferenceOwner,'gis','boundaries',false,flag);
+  const [showSwinePins, setShowSwinePins] = usePagePreference<boolean>(preferenceOwner,'gis','swinePins',false,flag);
+  const [showFarmerPins, setShowFarmerPins] = usePagePreference<boolean>(preferenceOwner,'gis','farmerPins',false,flag);
+  const [showLabels, setShowLabels] = usePagePreference<boolean>(preferenceOwner,'gis','labels',false,flag);
+  const [showHeatmap, setShowHeatmap] = usePagePreference<boolean>(preferenceOwner,'gis','heatmap',false,flag);
   const [heatmapMode, setHeatmapMode] = useState<HeatmapMode>('swine_density');
   const [heatmapClasses, setHeatmapClasses] = useState<SwineHeatmapClass[] | null>(null);
   const [heatmapReadyOnly, setHeatmapReadyOnly] = useState(false);
@@ -605,13 +607,17 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
     boundariesLayerGroupRef.current.clearLayers();
     labelsLayerGroupRef.current.clearLayers();
 
-    if (!showBoundaries) return;
+    // One barangay in scope (focal account, or a barangay picked in Barangay Scope): draw only
+    // that barangay's boundary, even when the Barangay Polygons layer is off, so the selection
+    // is always visible. "All barangays" follows the layer checkbox.
+    const scopedBarangay = (authorizedBarangayName || (selectedBarangayFilter !== 'all' ? selectedBarangayFilter : '')).toLowerCase();
+    if (!showBoundaries && !scopedBarangay) return;
 
     const storedBgys = getStoredBarangayBoundaries();
+    let scopedBounds: L.LatLngBounds | null = null;
 
     HINUNANGAN_BARANGAYS.forEach(b => {
-      // Focal Person: Render ONLY assigned barangay boundary
-      if (authorizedBarangayName && b.name.toLowerCase() !== authorizedBarangayName.toLowerCase()) {
+      if (scopedBarangay && b.name.toLowerCase() !== scopedBarangay) {
         return;
       }
 
@@ -647,9 +653,10 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
       if (isSelected) {
         poly.bringToFront();
       }
+      if (scopedBarangay) scopedBounds = poly.getBounds();
 
-      // Label
-      if (showLabels) {
+      // Label (the scoped barangay is always named so the outline is identifiable)
+      if (showLabels || scopedBarangay) {
         const labelMarker = L.marker([b.latitude, b.longitude], {
           icon: createBarangayTextLabel(b.name, b.isUrban, riskLevel, isSelected),
           interactive: true,
@@ -659,6 +666,11 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
         labelMarker.addTo(labelsLayerGroupRef.current!);
       }
     });
+    if (scopedBounds && lastFittedScopeRef.current !== scopedBarangay) {
+      lastFittedScopeRef.current = scopedBarangay;
+      mapInstanceRef.current?.fitBounds(scopedBounds, { padding: [24, 24], maxZoom: 16 });
+    }
+    if (!scopedBarangay) lastFittedScopeRef.current = '';
   }, [showBoundaries, showLabels, boundaryOpacity, authorizedBarangayName, allBarangayMetrics, heatmapBarangayMetrics, handleBarangayClick, selectedBarangay, selectedBarangayFilter, showHeatmap, heatmapMode]);
 
   // 3. Render Heatmap Layer (Multi-layer soft radial gradient heatmap matching professional style)
@@ -1030,7 +1042,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
       </div>
 
       {/* Search & tools */}
-      <div data-gis-print-controls className="pointer-events-auto flex min-w-0 flex-wrap items-center justify-start gap-1.5 sm:justify-end lg:max-w-[78%]">
+      <div data-gis-print-controls className="pointer-events-auto flex min-w-0 flex-wrap items-center justify-start gap-1 sm:gap-1.5 sm:justify-end lg:max-w-[78%]">
         {/* Search Bar */}
         <div className="relative min-w-0 basis-full sm:basis-auto">
           <div className="flex h-9 items-center bg-stone-900/90 border border-stone-700 rounded-xl px-2.5 shadow-md backdrop-blur-md text-xs text-white">
@@ -1135,7 +1147,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
             type="button"
             aria-pressed={mapMode === 'street'}
             onClick={() => setMapMode('street')}
-            className={`h-8 px-2 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-medium transition cursor-pointer ${
+            className={`h-8 px-1.5 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-medium transition cursor-pointer ${
               mapMode === 'street' ? 'bg-emerald-600 text-white' : 'text-stone-300 hover:text-white'
             }`}
           >
@@ -1145,7 +1157,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
             type="button"
             aria-pressed={mapMode === 'satellite'}
             onClick={() => setMapMode('satellite')}
-            className={`h-8 px-2 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-medium transition cursor-pointer ${
+            className={`h-8 px-1.5 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-medium transition cursor-pointer ${
               mapMode === 'satellite' ? 'bg-emerald-600 text-white' : 'text-stone-300 hover:text-white'
             }`}
           ><span className="sm:hidden">Sat</span><span className="hidden sm:inline"><InterfaceText source="Satellite" /></span></button>
@@ -1153,7 +1165,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
             type="button"
             aria-pressed={mapMode === 'terrain'}
             onClick={() => setMapMode('terrain')}
-            className={`h-8 px-2 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-medium transition cursor-pointer ${
+            className={`h-8 px-1.5 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-medium transition cursor-pointer ${
               mapMode === 'terrain' ? 'bg-emerald-600 text-white' : 'text-stone-300 hover:text-white'
             }`}
           >
@@ -1348,40 +1360,40 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
             <label className="text-[11px] font-semibold text-stone-400 uppercase tracking-wider block mb-1">
               Display Layers
             </label>
-            <label className="flex items-center justify-between text-stone-300 hover:text-white cursor-pointer py-0.5">
+            <label className="flex min-h-9 items-center justify-between gap-3 text-stone-300 hover:text-white cursor-pointer py-1">
               <span>Barangay Polygons</span>
               <input
                 type="checkbox"
                 checked={showBoundaries}
                 onChange={e => setShowBoundaries(e.target.checked)}
-                className="w-3.5 h-3.5 rounded accent-emerald-500 cursor-pointer"
+                className="h-5 w-5 shrink-0 rounded accent-emerald-500 cursor-pointer"
               />
             </label>
-            <label className="flex items-center justify-between text-stone-300 hover:text-white cursor-pointer py-0.5">
+            <label className="flex min-h-9 items-center justify-between gap-3 text-stone-300 hover:text-white cursor-pointer py-1">
               <span>Swine Locations (🐖)</span>
               <input
                 type="checkbox"
                 checked={showSwinePins}
                 onChange={e => setShowSwinePins(e.target.checked)}
-                className="w-3.5 h-3.5 rounded accent-emerald-500 cursor-pointer"
+                className="h-5 w-5 shrink-0 rounded accent-emerald-500 cursor-pointer"
               />
             </label>
-            <label className="flex items-center justify-between text-stone-300 hover:text-white cursor-pointer py-0.5">
+            <label className="flex min-h-9 items-center justify-between gap-3 text-stone-300 hover:text-white cursor-pointer py-1">
               <span>Farmer Locations (👤)</span>
               <input
                 type="checkbox"
                 checked={showFarmerPins}
                 onChange={e => setShowFarmerPins(e.target.checked)}
-                className="w-3.5 h-3.5 rounded accent-emerald-500 cursor-pointer"
+                className="h-5 w-5 shrink-0 rounded accent-emerald-500 cursor-pointer"
               />
             </label>
-            <label className="flex items-center justify-between text-stone-300 hover:text-white cursor-pointer py-0.5">
+            <label className="flex min-h-9 items-center justify-between gap-3 text-stone-300 hover:text-white cursor-pointer py-1">
               <span>Barangay Labels</span>
               <input
                 type="checkbox"
                 checked={showLabels}
                 onChange={e => setShowLabels(e.target.checked)}
-                className="w-3.5 h-3.5 rounded accent-emerald-500 cursor-pointer"
+                className="h-5 w-5 shrink-0 rounded accent-emerald-500 cursor-pointer"
               />
             </label>
           </div>

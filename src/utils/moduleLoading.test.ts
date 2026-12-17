@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {boundedModule} from './moduleLoading';
+import {boundedModule,isStaleChunkError} from './moduleLoading';
 import {normalizePath,tabForPath} from './appRoutes';
 test('a never-settling module import rejects with a recoverable deadline',async()=>{
  await assert.rejects(boundedModule(()=>new Promise(()=>{}),10),{name:'ModuleLoadTimeout'});
@@ -22,4 +22,13 @@ test('explicit cache recovery reloads the same URL without clearing unrelated st
 
 test('login return URLs keep UI parameters and remove authentication callback credentials',async()=>{
  const {safeReturnPath}=await import('./appRoutes');assert.equal(safeReturnPath({pathname:'/records',search:'?ui_page=2&access_token=private&code=private',hash:'#refresh_token=private'}),'/records?ui_page=2');
+});
+
+test('recognises the errors browsers raise for a removed build file',()=>{
+ assert.equal(isStaleChunkError(new TypeError('Failed to fetch dynamically imported module: https://x/assets/GisMap-abc.js')),true);
+ assert.equal(isStaleChunkError(new TypeError('Importing a module script failed.')),true);
+ assert.equal(isStaleChunkError(new Error('error loading dynamically imported module')),true);
+ assert.equal(isStaleChunkError(new Error('Unable to preload CSS for /assets/index-1.css')),true);
+ assert.equal(isStaleChunkError(Object.assign(new Error('The page module did not finish loading.'),{name:'ModuleLoadTimeout'})),false);
+ assert.equal(isStaleChunkError(new Error('Cannot read properties of undefined')),false);
 });

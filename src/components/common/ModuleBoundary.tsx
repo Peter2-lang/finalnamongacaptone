@@ -10,9 +10,17 @@ export function ModuleFailure({retry}:{retry:()=>void}) {
 }
 export function ModuleLoader({retry}:{retry:()=>void}) {
  const [expired,setExpired]=useState(false);
- useEffect(()=>{const timer=setTimeout(()=>setExpired(true),MODULE_TIMEOUT_MS);return()=>clearTimeout(timer);},[]);
+ // Most pages open in well under a second (they are prefetched); showing a spinner for those
+ // only made the app feel slower, so it appears after a short delay.
+ const [visible,setVisible]=useState(false);
+ useEffect(()=>{
+  const show=setTimeout(()=>setVisible(true),300);
+  const timer=setTimeout(()=>setExpired(true),MODULE_TIMEOUT_MS);
+  return()=>{clearTimeout(show);clearTimeout(timer);};
+ },[]);
  if(expired)return <ModuleFailure retry={retry}/>;
- return <div role="status" className="flex min-h-[350px] w-full flex-col items-center justify-center p-8 text-emerald-800"><div className="mb-3 h-8 w-8 animate-spin rounded-full border-3 border-emerald-600 border-t-transparent"/><span className="text-xs font-semibold text-stone-500">Loading module...</span></div>;
+ if(!visible)return <div aria-hidden="true" className="min-h-[350px] w-full"/>;
+ return <div role="status" className="flex min-h-[350px] w-full flex-col items-center justify-center p-8 text-emerald-800"><div className="mb-3 h-8 w-8 animate-spin rounded-full border-3 border-emerald-600 border-t-transparent"/><span className="text-xs font-semibold text-stone-500">Loading page…</span></div>;
 }
 export class ModuleBoundary extends React.Component<{children:React.ReactNode;retry:()=>void}, {failed:boolean}> {
  state={failed:false};

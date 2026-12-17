@@ -22,7 +22,22 @@ export default defineConfig(({ mode }) => {
         workbox: {
           cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
-          globIgnores: ['**/legal-ocr/**'],
+          // Install only the app shell on first visit. Map data and the PDF/Excel/chart libraries
+          // (about 4 MB, including three copies of the same boundary file) were downloaded in the
+          // background on every first visit and slowed phones; they are now cached the first
+          // time they are used (runtimeCaching below) and still work offline after that.
+          globIgnores: [
+            '**/legal-ocr/**',
+            '**/data/**',
+            '**/*.geojson',
+            '**/vendor-pdf-*.js',
+            '**/pdf-*.js',
+            '**/pdf.worker*',
+            '**/vendor-xlsx-*.js',
+            '**/vendor-charts-*.js',
+            '**/hinunanganBoundariesGeoJSON-*.js',
+            '**/ManageLandingPage-*.js',
+          ],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,json,geojson}'],
           skipWaiting: true,
           clientsClaim: true,
@@ -39,6 +54,16 @@ export default defineConfig(({ mode }) => {
             {
               urlPattern: ({ url }) => /^\/api(?:\/|$)/.test(url.pathname),
               handler: 'NetworkOnly',
+            },
+            {
+              // Content-hashed build files never change, so a cached copy is always correct.
+              urlPattern: ({ url, sameOrigin }) => sameOrigin && /^\/assets\//.test(url.pathname),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'app-assets-cache',
+                expiration: { maxEntries: 120, maxAgeSeconds: 60 * 60 * 24 * 60 },
+                cacheableResponse: { statuses: [200] },
+              },
             },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
