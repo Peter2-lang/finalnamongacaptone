@@ -3,7 +3,7 @@ import {DEFAULT_MASTER_CONFIG} from '../../../src/data/defaultMasterConfig';
 import {INITIAL_LANDING_CMS_CONFIG} from '../../../src/data/initialLandingCmsData';
 const userId='00000000-0000-4000-8000-000000000001';
 const jwt=(value:object)=>Buffer.from(JSON.stringify(value)).toString('base64url');
-export async function fixture(page:Page,role:string,state:{records:any[]}={records:[]}){
+export async function fixture(page:Page,role:string,state:{records:any[];barangays?:any[];audits?:any[]}={records:[]}){
  const project=process.env.PLAYWRIGHT_SUPABASE_PROJECT||'auditfixture';
  const profile={id:userId,authUserId:userId,username:'audit',email:'audit@example.invalid',name:'Audit fixture',role,assignedBarangay:'Ambacon',active:true,isActive:true,status:'active',permissions:[]};
  const authUser={id:userId,email:profile.email,aud:'authenticated',role:'authenticated',app_metadata:{provider:'email'},user_metadata:{},created_at:'2026-01-01T00:00:00Z'};
@@ -13,6 +13,8 @@ export async function fixture(page:Page,role:string,state:{records:any[]}={recor
   const path=new URL(route.request().url()).pathname;
   let data:any=[];
   if(path==='/api/swine-records')data=state.records;
+  else if(path==='/api/barangays'&&state.barangays)data=state.barangays;
+  else if(path.includes('biosecurity')&&path.includes('audit')&&state.audits)data=state.audits;
   else if(path==='/api/auth/profile'||path==='/api/auth/superadmin-profile')data=profile;
   else if(path==='/api/connectivity')return route.fulfill({json:{connection_check:true,service:'hinunangan-swine-registry',database:'connected'}});
   else if(path==='/api/config/master')data={published:DEFAULT_MASTER_CONFIG,draft:DEFAULT_MASTER_CONFIG};
