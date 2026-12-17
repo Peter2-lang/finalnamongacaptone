@@ -23,7 +23,7 @@ import { Barangay, FarmerSelection, LandingPageConfig, SwineRecord, UserAccount,
 import { INITIAL_LANDING_CONFIG } from './data/initialData';
 import { useRoleTheme } from './hooks/useRoleTheme';
 import { supabase } from './lib/supabase';
-import { boundedModule } from './utils/moduleLoading';
+import { boundedModule, prefetchModules } from './utils/moduleLoading';
 import { ModuleBoundary, ModuleLoader } from './components/common/ModuleBoundary';
 
 // A new lazy registry on retry avoids React.lazy's cached rejected promise.
@@ -114,6 +114,22 @@ export default function App() {
   const {LandingPage,Dashboard,GisMap,SwineForm,BatchImportModal,PigsRecords,CertificateManager,MessagingCenter,ManageBarangays,ActivityLog,ManageAccounts,ManageLandingPage,ManageRegistryForms,BarangayBiosecurity,PhotoMediaSettings,LogoConfiguration,InterfaceBackgroundConfig,SidebarColorConfig,RegistryFormCustomizer,SwineMarketingAlerts,SwineTakeoffManager,AgentCatalog,AgentAccountView,UserAccountView,ApiConfiguration,DatabaseConfiguration,ASFOrdinanceModule,BiosecurityAssistant,MasterConfigHub}=useMemo(createPageModules,[moduleAttempt]);
   const retryModule=()=>setModuleAttempt(attempt=>attempt+1);
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
+  // After sign-in, download the most used pages in the background so opening them is instant.
+  const signedInRole = currentUser?.role;
+  useEffect(() => {
+    if (!signedInRole) return;
+    const pages: Array<() => Promise<unknown>> = [
+      () => import('./components/dashboard/Dashboard'),
+      () => import('./components/gis/GisMap'),
+      () => import('./components/records/PigsRecords'),
+      () => import('./components/registry/SwineForm'),
+      () => import('./components/messaging/MessagingCenter'),
+    ];
+    if (signedInRole !== 'agent') pages.push(() => import('./components/certificate/CertificateManager'));
+    return prefetchModules(pages);
+  }, [signedInRole]);
+  // A missing file of an older build is handled where a page is actually opened (boundedModule);
+  // a failed background prefetch must never reload the page under someone filling in a form.
   const [currentRole, setCurrentRole] = useState<UserRole | 'landing'>('landing');
   const [sessionRestoreComplete, setSessionRestoreComplete] = useState(false);
   const [sessionRestoreError, setSessionRestoreError] = useState(false);
