@@ -13,6 +13,7 @@ export function isStaleChunkError(error:unknown):boolean {
  * current build instead (at most once per minute, so a real outage cannot loop).
  */
 export function recoverFromStaleBuild():boolean {
+ if(typeof window==='undefined'||typeof location==='undefined')return false;
  try{
   const last=Number(sessionStorage.getItem(STALE_RELOAD_KEY)||0);
   if(Date.now()-last<60000)return false;
