@@ -60,9 +60,11 @@ import {
   generateTranslatedLabels,
   normalizeHeader,
   validateImportRow,
+  combineNameColumns,
+  importHeadCount,
 } from '../../utils/columnMatcher';
 import { getFieldKey } from '../../utils/registryFieldUtils';
-import { isValidPigIdTag } from '../../utils/swineRegistryLogic';
+import { classifyFarmScale, isValidPigIdTag } from '../../utils/swineRegistryLogic';
 
 interface ImportSwineModalProps {
   isOpen: boolean;
@@ -264,8 +266,10 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
       }
 
       const dataset = normalizeImportDataset(jsonData, {maxRows});
-      jsonData = dataset.rows;
-      const headers = dataset.headers;
+      const named = combineNameColumns(dataset.headers, dataset.rows);
+      jsonData = named.rows;
+      const headers = named.headers;
+      if (named.combined) setSourceNotice(previous => [previous, 'First, middle and last name columns were combined into Farmer Name.'].filter(Boolean).join(' '));
       setRawHeaders(headers);
       setRawRows(jsonData);
 
@@ -364,8 +368,32 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
   // Trigger Full Row Validation
   const validateRows = () => {
     const seenTags = new Set<string>(), seenRows = new Set<string>();
-    return rawRows.map((row, index) => {
-      const result = validateImportRow(index + 1, row, mappings, barangays.length ? barangays : HINUNANGAN_BARANGAYS, existingEarTags, seenTags, duplicateHandling);
+    const results = rawRows.flatMap((row, index) => {
+      const base = validateImportRow(index + 1, row, mappings, barangays.length ? barangays : HINUNANGAN_BARANGAYS, existingEarTags, seenTags, duplicateHandling);
+      // "Number of Heads" rows become one swine record per head; each head gets its own id and note
+      // so the duplicate check does not reject identical heads of the same batch.
+      const { heads, error: headError } = importHeadCount(row, mappings);
+      if (headError) {
+        base.isValid = false;
+        base.errors.push({row:index + 1, field:'head_count', message:headError, severity:'error'});
+      }
+      if (heads > 1 && base.mappedRecord.pigIdTag) {
+        base.isValid = false;
+        base.errors.push({row:index + 1, field:'head_count', message:'A row with a Pig ID tag must describe exactly one pig. Remove the head count or the tag.', severity:'error'});
+      }
+      const copies = heads > 1 && base.isValid
+        ? Array.from({length: heads}, (_, head) => ({
+          ...base,
+          errors: [...base.errors],
+          warnings: [...base.warnings],
+          mappedRecord: {
+            ...base.mappedRecord,
+            id: crypto.randomUUID(),
+            notes: [String(base.mappedRecord.notes || '').trim(), `Head ${head + 1} of ${heads} (file row ${index + 1})`].filter(Boolean).join(' · '),
+          },
+        }))
+        : [base];
+      return copies.map(result => {
       const legacyRef = String(result.mappedRecord.notes || '').match(LEGACY_REF_PATTERN)?.[0];
       if (legacyRef && existingLegacyRefs.has(legacyRef) && duplicateHandling !== 'rename') {
         result.isValid = false; result.isDuplicate = true;
@@ -378,7 +406,19 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
       }
       seenRows.add(fingerprint);
       return result;
+      });
     });
+    // Without a Farm Scale column, classify each raiser from their total heads in this file
+    // plus the heads already registered (Backyard ≤20, Commercial Medium ≤100, Commercial Large above).
+    if (!mappings.some(mapping => mapping.targetFieldKey === 'farm_scale' && mapping.matchStatus === 'matched_core')) {
+      const raiserKey = (record: Partial<SwineRecord>) => `${String(record.farmerName || '').trim().toLowerCase()}|${String(record.barangay || '').toLowerCase()}`;
+      const totals = new Map<string, number>();
+      // Heads the raiser already has in the registry count toward the scale too.
+      for (const record of existingRecords) if (!record.isArchived) totals.set(raiserKey(record), (totals.get(raiserKey(record)) || 0) + 1);
+      for (const result of results) if (result.isValid) totals.set(raiserKey(result.mappedRecord), (totals.get(raiserKey(result.mappedRecord)) || 0) + 1);
+      for (const result of results) if (result.isValid) result.mappedRecord.farmScale = classifyFarmScale(totals.get(raiserKey(result.mappedRecord)));
+    }
+    return results;
   };
   const handleProceedToValidation = () => {
     importRequestsRef.current = null;
@@ -515,7 +555,7 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
             const patch: Record<string,any> = {id:existing.id,pigIdTag:existing.pigIdTag,earTagNo:existing.earTagNo,farmerName:existing.farmerName,barangay:existing.barangay,customFields:row.mappedRecord.customFields};
             const properties: Record<string,string[]> = {
               farmer_name:['farmerName'],farmer_contact:['farmerContact'],farmer_id:['farmerId'],barangay:['barangay','barangay_id'],
-              farm_name:['farmName'],birth_date:['birthDate','ageDays','ageMonths'],age_months:['ageMonths','ageDays'],
+              farm_name:['farmName'],farmer_address:['farmerAddress'],birth_date:['birthDate','ageDays','ageMonths'],age_months:['ageMonths','ageDays'],
               actual_weight_kg:['actualWeightKg','weightKg'],swine_type:['swineType'],farm_scale:['farmScale'],asf_zone:['asfZone'],
               ready_to_sell:['readyToSell'],price_estimate:['estimatedPricePhp'],latitude:['latitude'],longitude:['longitude'],
               pen_capacity:['penCapacity'],rsbsa_id:['rsbsaId'],breed:['breed'],gender:['gender'],notes:['notes'],status:['status'],
@@ -556,8 +596,8 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
         setImportProgress(Math.round(((index + 1) / requests.length) * 100));
       }
       setImportFailures(failures);
-      setImportSummary({total:rawRows.length,created,updated,skipped,newFieldsCount:createdFields.size});
-      setResultStatus(savedCount ? `${rawRows.length} records detected. ${savedCount} confirmed saved. ${skipped} rejected or skipped.` : 'No records were saved. Review the error report.');
+      setImportSummary({total:validationResults.length,created,updated,skipped,newFieldsCount:createdFields.size});
+      setResultStatus(savedCount ? `${validationResults.length} records detected. ${savedCount} confirmed saved. ${skipped} rejected or skipped.` : 'No records were saved. Review the error report.');
       setCurrentStep('completed');
       const history: SwineImportHistoryRecord = {
         id:importBatchIdRef.current,batchId:importBatchIdRef.current,fileName:file?.name || 'Import',
@@ -747,7 +787,7 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
 
           {sourceNotice && (
             <div role="status" className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-900 text-xs">
-              <p className="font-bold">Backup converted</p>
+              <p className="font-bold">File prepared for import</p>
               <p className="mt-0.5 text-emerald-800">{sourceNotice}</p>
             </div>
           )}
@@ -1442,14 +1482,15 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-stone-100 font-medium text-stone-800">
-                      {filteredValidationResults.slice(0, 100).map(res => {
+                      {filteredValidationResults.slice(0, 100).map((res, resultIndex) => {
                         const rec = res.mappedRecord;
+                        const headLabel = String(rec.notes || '').match(/Head (\d+) of (\d+)/);
                         const hasErrors = !res.isValid;
                         const hasWarnings = res.warnings.length > 0;
 
                         return (
                           <tr
-                            key={res.rowNumber}
+                            key={`${res.rowNumber}-${rec.id || resultIndex}`}
                             className={`hover:bg-stone-50 transition ${
                               hasErrors
                                 ? 'bg-rose-50/50'
@@ -1460,6 +1501,7 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
                           >
                             <td className="py-2 px-3 font-mono text-[11px] text-stone-500">
                               #{res.rowNumber}
+                              {headLabel && <span className="block text-[10px] text-stone-400">head {headLabel[1]}/{headLabel[2]}</span>}
                             </td>
 
                             <td className="py-2 px-3">

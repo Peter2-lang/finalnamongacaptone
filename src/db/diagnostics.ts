@@ -52,3 +52,22 @@ export function getDatabaseDiagnostic(error: unknown): { kind: string; code?: st
   if (/timeout|timed out/.test(message)) return { kind: 'connection_timeout', ...(code ? { code } : {}) };
   return { kind: 'connection_failed', ...(code ? { code } : {}) };
 }
+
+/**
+ * Innermost error message for server logs (e.g. pg-pool's "timeout exceeded when trying to
+ * connect"), with any connection string or password removed. Drizzle's own message only
+ * repeats the SQL, which hid the real cause of failed requests.
+ */
+export function getDatabaseRootCauseMessage(error: unknown): string | undefined {
+  let current: unknown = error;
+  let message: string | undefined;
+  for (let depth = 0; depth < 8 && current && typeof current === 'object'; depth++) {
+    const item = current as { message?: unknown; cause?: unknown };
+    if (typeof item.message === 'string' && item.message) message = item.message;
+    current = item.cause;
+  }
+  return message
+    ?.replace(/postgres(?:ql)?:\/\/[^\s'"]+/gi, 'postgres://[redacted]')
+    .replace(/password[=:]\s*\S+/gi, 'password=[redacted]')
+    .slice(0, 300);
+}

@@ -42,6 +42,20 @@ export function getDatabaseConnectionInfo(env = process.env) {
   return { source, mode, customCaConfigured: Boolean(env.DATABASE_SSL_CA?.trim()), certificateVerification: true, hostnameVerification: true };
 }
 
+/**
+ * Connections per server instance. Vercel runs several requests at once in one instance, and
+ * with a single connection they queued until pg-pool gave up ("timeout exceeded when trying to
+ * connect"), failing logins and saves. The Supabase transaction pooler (port 6543) multiplexes
+ * client connections, so a few per instance are safe there; session/direct connections stay at 1.
+ * DATABASE_POOL_MAX (1-10) overrides the default.
+ */
+export function getDatabasePoolMax(env: NodeJS.ProcessEnv, url: URL): number {
+  const override = Number(env.DATABASE_POOL_MAX);
+  if (Number.isInteger(override) && override >= 1 && override <= 10) return override;
+  if (!(env.VERCEL || env.NODE_ENV === 'production')) return 5;
+  return url.port === '6543' ? 4 : 1;
+}
+
 export function getDatabasePoolConfig(env = process.env): PoolConfig {
   const value = getDatabaseUrl(env);
   if (!value) throw Object.assign(new Error('DATABASE_URL is required.'), { code: 'CONFIGURATION_ERROR' });
@@ -61,8 +75,8 @@ export function getDatabasePoolConfig(env = process.env): PoolConfig {
     connectionString: url.toString(),
     ssl: remote ? { rejectUnauthorized: true, checkServerIdentity, ...(ca ? { ca } : {}) } : undefined,
     sslnegotiation: 'postgres',
-    max: env.VERCEL || env.NODE_ENV === 'production' ? 1 : 5,
-    connectionTimeoutMillis: 8000,
+    max: getDatabasePoolMax(env, url),
+    connectionTimeoutMillis: 10000,
     idleTimeoutMillis: 10000,
     statement_timeout: 8000,
     query_timeout: 9000,

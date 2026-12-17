@@ -85,13 +85,18 @@ export async function markMessageRead(id: string, userId: string): Promise<boole
   if (!userId) return false;
   try {
     // Append atomically in PostgreSQL so simultaneous readers do not overwrite each other.
+    // The parameter needs an explicit ::text type (jsonb_build_array is variadic "any", so an
+    // untyped parameter failed with 42P18 and read receipts were never saved), and a reader
+    // already in readBy is not added again.
+    const readBy = sql`(CASE WHEN jsonb_typeof(${messages.attachments}->'readBy') = 'array'
+          THEN ${messages.attachments}->'readBy' ELSE '[]'::jsonb END)`;
     const result = await db.update(messages).set({
       attachments: sql`jsonb_set(
         CASE WHEN jsonb_typeof(${messages.attachments}) = 'object'
           THEN ${messages.attachments} ELSE '{}'::jsonb END,
         '{readBy}',
-        (CASE WHEN jsonb_typeof(${messages.attachments}->'readBy') = 'array'
-          THEN ${messages.attachments}->'readBy' ELSE '[]'::jsonb END) || jsonb_build_array(${userId}),
+        CASE WHEN ${readBy} @> jsonb_build_array(${userId}::text) THEN ${readBy}
+          ELSE ${readBy} || jsonb_build_array(${userId}::text) END,
         true
       )`,
     }).where(eq(messages.id, id)).returning({ id: messages.id });
