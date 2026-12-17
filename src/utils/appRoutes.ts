@@ -25,7 +25,9 @@ export function superAdminRouteRedirect(path:string,role:string|undefined):'/'|n
 export const tabForPath = (path:string) => routeTabs[normalizePath(path)] || 'dashboard';
 
 const staffTabs = new Set(['dashboard','add_swine','records','gis','certificate','takeoff','biosecurity','marketing_alerts','messages','account']);
-const adminTabs = new Set([...staffTabs,'asf_ordinance','barangays','accounts','form_customizer','form_manager','activity_log']);
+// Municipal admins also manage the public landing page (CMS hub and its media, logos, background, social tabs).
+const LANDING_CMS_TABS = ['landing_manager','landing_settings','admin_photo_media','photo_media','admin_logos','admin_background','admin_social'];
+const adminTabs = new Set([...staffTabs,'asf_ordinance','barangays','accounts','form_customizer','form_manager','activity_log',...LANDING_CMS_TABS]);
 const agentTabs = new Set(['dashboard','ready_to_sell','takeoff','gis','messages','account']);
 /** Mirrors existing page guards; direct URLs must not silently render another module. */
 export function canAccessTab(role:string,tab:string):boolean {

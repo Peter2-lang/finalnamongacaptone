@@ -47,3 +47,16 @@ test('Vercel redirects legacy portal documents to the homepage without changing 
  for(const path of ['/kamirani','/kamirani/system-appearance'])assert.match(path,new RegExp('^'+fallback.source+'$'));
  assert.ok(config.rewrites.some((r:any)=>r.source==='/api/(.*)'&&r.destination==='/api/index'));
 });
+
+test('Landing Page CMS is limited to municipal admin and super admin', () => {
+  for (const tab of ['landing_manager','landing_settings','admin_photo_media','admin_logos','admin_background','admin_social']) {
+    assert.equal(canAccessTab('admin', tab), true, `admin ${tab}`);
+    assert.equal(canAccessTab('super_admin', tab), true, `super_admin ${tab}`);
+    assert.equal(canAccessTab('focal', tab), false, `focal ${tab}`);
+    assert.equal(canAccessTab('agent', tab), false, `agent ${tab}`);
+  }
+  assert.equal(tabForPath('/admin/landing-page-cms'), 'landing_manager');
+  // Other system configuration stays super-admin only.
+  assert.equal(canAccessTab('admin', 'admin_theme'), false);
+  assert.equal(canAccessTab('admin', 'role_page_config'), false);
+});

@@ -3014,9 +3014,10 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
     }
   });
 
+  // The public landing page is managed by municipal admins and the super admin.
   app.put('/api/landing-config', async (req, res) => {
     const user = getUserSecurityContext(req);
-    if (!user.isSuperAdmin) {
+    if (!user.isAdmin) {
       return res.status(403).json({ success: false, error: 'You do not have permission to access this resource.' });
     }
     try {
@@ -3039,7 +3040,7 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
 
   app.put('/api/landing/settings', async (req, res) => {
     const user = getUserSecurityContext(req);
-    if (!user.isSuperAdmin) {
+    if (!user.isAdmin) {
       return res.status(403).json({ success: false, error: 'You do not have permission to access this resource.' });
     }
     try {
@@ -3052,7 +3053,7 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
 
   app.post('/api/landing/settings', async (req, res) => {
     const user = getUserSecurityContext(req);
-    if (!user.isSuperAdmin) {
+    if (!user.isAdmin) {
       return res.status(403).json({ success: false, error: 'You do not have permission to access this resource.' });
     }
     try {
@@ -3103,7 +3104,7 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
 
   app.get('/api/admin/landing-cms/draft', async (req, res) => {
     const admin = getUserSecurityContext(req);
-    if (!admin.isSuperAdmin) {
+    if (!admin.isAdmin) {
       return res.status(403).json({ success: false, error: 'You do not have permission to access landing page drafts.' });
     }
     res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
@@ -3121,7 +3122,7 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
 
   app.put('/api/admin/landing-cms/draft', async (req, res) => {
     const admin = getUserSecurityContext(req);
-    if (!admin.isSuperAdmin) {
+    if (!admin.isAdmin) {
       return res.status(403).json({ success: false, error: 'You do not have permission to save landing page drafts.' });
     }
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
@@ -3144,7 +3145,7 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
 
   app.post('/api/admin/landing-cms/publish', async (req, res) => {
     const admin = getUserSecurityContext(req);
-    if (!admin.isSuperAdmin) {
+    if (!admin.isAdmin) {
       return res.status(403).json({ success: false, error: 'You do not have permission to publish landing page configuration.' });
     }
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
@@ -3169,7 +3170,7 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
 
   app.post('/api/admin/landing-cms/upload', async (req, res) => {
     const admin = getUserSecurityContext(req);
-    if (!admin.isSuperAdmin) {
+    if (!admin.isAdmin) {
       return res.status(403).json({ success: false, error: 'You do not have permission to upload landing page media.' });
     }
     const { fileName, mimeType, base64, category } = req.body || {};

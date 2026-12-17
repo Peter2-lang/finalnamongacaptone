@@ -1,4 +1,5 @@
 import {usePagePreference,text,tagQuery,choice,flag} from '../../hooks/usePagePreference';
+import { googleMapsUnavailable, markGoogleMapsUnavailable, removeGoogleQuotaBanner } from '../../utils/googleMapsQuota';
 import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
 import 'leaflet/dist/leaflet.css';
@@ -1582,38 +1583,24 @@ class GoogleMapErrorBoundary extends React.Component<GoogleMapErrorBoundaryProps
   }
 }
 
-const GOOGLE_UNAVAILABLE_KEY = 'da_google_maps_unavailable';
-/**
- * When the Google Maps key is over quota or rejected, Google calls window.gm_authFailure and
- * pins a "quota reached" banner to the top of <body> that stays on every page. Remove that
- * banner, remember the failure for this session and keep using the offline (Leaflet) map.
- */
-function removeGoogleQuotaBanner() {
-  for (const element of Array.from(document.body.children)) {
-    const text = (element.textContent || '').trim();
-    if (/^Google Maps Platform (quota|rejected|billing)|This page can't load Google Maps correctly/i.test(text) && !element.querySelector('[data-gis-print-container]')) element.remove();
-  }
-}
-export function googleMapsUnavailable(): boolean {
-  try { return sessionStorage.getItem(GOOGLE_UNAVAILABLE_KEY) === '1'; } catch { return false; }
-}
+export { googleMapsUnavailable };
 
 export const GisMap: React.FC<GisMapProps> = props => {
   const [engine, setEngine] = useState<'google' | 'leaflet'>('leaflet');
   const [googleNotice, setGoogleNotice] = useState('');
   useEffect(() => {
     const failed = () => {
-      try { sessionStorage.setItem(GOOGLE_UNAVAILABLE_KEY, '1'); } catch { /* optional */ }
+      markGoogleMapsUnavailable();
       setEngine('leaflet');
       setGoogleNotice('Google Maps is unavailable right now (usage limit reached). Showing the offline map instead.');
       setTimeout(removeGoogleQuotaBanner, 0);
       setTimeout(removeGoogleQuotaBanner, 1500);
     };
-    (window as any).gm_authFailure = failed;
-    // The banner is added asynchronously; clear it whenever it appears.
-    const observer = new MutationObserver(() => { if (googleMapsUnavailable()) removeGoogleQuotaBanner(); });
-    observer.observe(document.body, { childList: true });
-    return () => observer.disconnect();
+    const previous = (window as any).gm_authFailure;
+    (window as any).gm_authFailure = () => { failed(); try { previous?.(); } catch { /* optional */ } };
+    window.addEventListener('gmp-quota-exceeded', failed);
+    // The banner itself is removed app-wide by installGoogleQuotaBannerGuard (main.tsx).
+    return () => { window.removeEventListener('gmp-quota-exceeded', failed); (window as any).gm_authFailure = previous; };
   }, []);
   const switchToGoogle = () => {
     if (googleMapsUnavailable()) {
