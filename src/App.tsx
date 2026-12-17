@@ -189,6 +189,9 @@ export default function App() {
   const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
   const [isBackupModalOpen, setIsBackupModalOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  // Entering the registry from the public website always asks for credentials,
+  // even if this browser still holds a session (shared/office computers).
+  const [credentialPromptRequired, setCredentialPromptRequired] = useState(false);
   const [authModalRole, setAuthModalRole] = useState<UserRole>('admin');
   const [editingSwine, setEditingSwine] = useState<SwineRecord | null>(null);
   const [selectedFarmerForSwine, setSelectedFarmerForSwine] = useState<FarmerSelection | null>(null);
@@ -698,7 +701,7 @@ export default function App() {
       return;
     }
     const token = storageService.getSessionToken();
-    if (!token || !currentUser) {
+    if (!token || !currentUser || isPublicView) {
       handleOpenLogin(role);
       return;
     }
@@ -723,15 +726,26 @@ export default function App() {
   };
 
   const handleOpenLogin = (role: UserRole = 'admin') => {
-    if (currentUser && storageService.getSessionToken()) { handleSelectRole(currentUser.role); return; }
+    // Inside the workspace a verified session may switch views; from the public
+    // website (landing page) the registry is never opened without signing in.
+    if (currentUser && storageService.getSessionToken() && !isPublicView) { handleSelectRole(currentUser.role); return; }
     setAuthModalRole(role);
     setIsAuthModalOpen(true);
+    if (currentUser) {
+      setCredentialPromptRequired(true);
+      return; // stay on the public page; /login would render the workspace behind the dialog
+    }
     if (currentPath === '/' || currentPath === '') {
       navigateTo('/login');
     }
   };
 
   const handleLoginSuccess = (user: UserAccount) => {
+    if (currentUser && currentUser.id !== user.id) {
+      clearConversations();
+      void storageService.clearSensitiveLocalData();
+    }
+    setCredentialPromptRequired(false);
     setCurrentUser(user);
     setCurrentRole(user.role);
     storageService.setCurrentUser(user, true);
@@ -778,7 +792,8 @@ export default function App() {
       else if (tab === 'dashboard') navigateTo('/kamirani');
       else navigateTo(`/${tab}`);
     } else if (isAdmin) {
-      if (tab === 'form_customizer') navigateTo('/admin/registry-form-customization');
+      if (tab === 'landing_manager') navigateTo('/admin/landing-page-cms');
+      else if (tab === 'form_customizer') navigateTo('/admin/registry-form-customization');
       else if (tab === 'accounts') navigateTo('/admin/user-accounts');
       else if (tab === 'dashboard') navigateTo('/dashboard');
       else navigateTo(`/${tab}`);
@@ -1234,7 +1249,7 @@ export default function App() {
               activeTab === 'admin_logos' ||
               activeTab === 'admin_background' ||
               activeTab === 'admin_social') && (
-              isSuperAdmin ? (
+              canAccessTab(displayRole, activeTab) ? (
                 <ManageLandingPage
                   initialTab={
                     activeTab === 'admin_photo_media' || activeTab === 'photo_media'
@@ -1397,9 +1412,10 @@ export default function App() {
 
       {/* Login Authentication Modal */}
       <AuthModal
-        isOpen={isAuthModalOpen && !currentUser}
+        isOpen={isAuthModalOpen && (!currentUser || credentialPromptRequired)}
         onClose={() => {
           setIsAuthModalOpen(false);
+          setCredentialPromptRequired(false);
           if (currentPath === '/login') {
             navigateTo('/');
           }

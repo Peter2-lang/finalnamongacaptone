@@ -628,8 +628,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     )}
                   </div>
 
-                  {/* 11. Landing Page CMS (SUPER ADMIN ONLY) */}
-                  {isSuperAdmin && (
+                  {/* 11. Landing Page CMS (municipal admin and super admin) */}
+                  {(isSuperAdmin || currentRole === 'admin') && (
                     <button
                       type="button"
                       onClick={() => onSelectTab('landing_manager')}

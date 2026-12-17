@@ -1,4 +1,5 @@
 import {StrictMode} from 'react';
+import { installGoogleQuotaBannerGuard, markGoogleMapsUnavailable } from './utils/googleMapsQuota';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import { LanguageProvider } from './context/LanguageContext';
@@ -22,8 +23,11 @@ if ('caches' in window) {
 
 // Global quota and auth error tap for Google Maps Platform
 (window as any).gm_authFailure = () => {
+  markGoogleMapsUnavailable();
   window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
 };
+// Google's quota banner sticks to <body> on every page (landing page too); remove it app-wide.
+installGoogleQuotaBannerGuard();
 const origError = console.error;
 console.error = (...args: unknown[]) => {
   const msg = args.map((a) => String(a)).join(' ');
