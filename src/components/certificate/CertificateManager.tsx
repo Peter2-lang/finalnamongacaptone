@@ -205,9 +205,6 @@ function parseFullName(fullName: string): { familyName: string; givenName: strin
   };
 }
 
-function getFormattedRsbsaId(swine: SwineRecord): string {
-  return swine.rsbsaId?.trim() || '—';
-}
 
 function getFarmerBirthday(swine: SwineRecord): string {
   const savedBirthday = swine.customFields?.farmerBirthDate || swine.customFields?.farmer_birth_date;
@@ -276,7 +273,6 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
   // Masterlist Column Visibility Controls
   const [isColumnPickerOpen, setIsColumnPickerOpen] = useState(false);
   const [columns, setColumns] = useState<ColumnConfig[]>([
-    { key: 'rsbsa', label: 'RSBSA / Reg No.', visible: true },
     { key: 'name', label: 'Farmer Name (Family, Given, Middle)', visible: true },
     { key: 'address', label: 'Residential Address', visible: true },
     { key: 'birthday', label: 'Farmer Birthday', visible: false },
@@ -308,7 +304,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
     'DR. ILUMINADO C. TANYAG, DVM\nProvincial Veterinary Officer\nProvincial Veterinary Office, Maasin City, Southern Leyte'
   );
   const [transmittalSubject, setTransmittalSubject] = useState(
-    'TRANSMITTAL OF OFFICIAL RSBSA-REGISTERED SWINE RAISERS MASTERLIST & GIS BIOSECURITY AUDIT REPORT (CY 2026)'
+    'TRANSMITTAL OF OFFICIAL REGISTERED SWINE RAISERS MASTERLIST & GIS BIOSECURITY AUDIT REPORT (CY 2026)'
   );
 
   // Logo & Seal Customizer Modal State
@@ -621,7 +617,6 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
   // Export CSV Data
   const handleExportCsv = () => {
     const headers = [
-      'RSBSA Number',
       'Family Name',
       'Given Name',
       'Middle Name',
@@ -644,13 +639,11 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
 
     const rows = filteredSwineList.map(s => {
       const { familyName, givenName, middleName } = parseFullName(s.farmerName);
-      const rsbsa = getFormattedRsbsaId(s);
       const bday = getFarmerBirthday(s);
       const dobVal = s.birthDate || s.dateOfBirth || s.date_of_birth || s.dob;
       const dobFormatted = formatDobDisplay(dobVal);
       const ageAtReport = calculateSwineAge(dobVal, reportDateTo || undefined).display;
       return [
-        rsbsa,
         familyName,
         givenName,
         middleName,
@@ -916,10 +909,10 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
 
   // One row per raiser (farmer + barangay), so the directory lists people, not individual pigs.
   const raiserDirectory = useMemo(() => {
-    const raisers = new Map<string, { name: string; barangay: string; rsbsa: string; heads: number; breeds: Set<string>; readyToSell: number }>();
+    const raisers = new Map<string, { name: string; barangay: string; heads: number; breeds: Set<string>; readyToSell: number }>();
     for (const swine of filteredSwineList) {
       const key = `${(swine.farmerName || '').trim().toLowerCase()}|${(swine.barangay || '').trim().toLowerCase()}`;
-      const entry = raisers.get(key) || { name: swine.farmerName || '—', barangay: swine.barangay || '—', rsbsa: getFormattedRsbsaId(swine), heads: 0, breeds: new Set<string>(), readyToSell: 0 };
+      const entry = raisers.get(key) || { name: swine.farmerName || '—', barangay: swine.barangay || '—', heads: 0, breeds: new Set<string>(), readyToSell: 0 };
       entry.heads += 1;
       if (swine.breed) entry.breeds.add(swine.breed);
       if (swine.readyToSell) entry.readyToSell += 1;
@@ -939,8 +932,8 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
   };
 
   const handleExportDirectoryCsv = () => {
-    downloadCsv(`Swine-Raisers-Directory-${scopeLabel}`, ['RSBSA ID', 'Raiser', 'Barangay', 'Registered Heads', 'Ready to Sell', 'Breeds'],
-      raiserDirectory.map(raiser => [raiser.rsbsa, raiser.name, raiser.barangay, raiser.heads, raiser.readyToSell, [...raiser.breeds].join('; ')]));
+    downloadCsv(`Swine-Raisers-Directory-${scopeLabel}`, ['Raiser', 'Barangay', 'Registered Heads', 'Ready to Sell', 'Breeds'],
+      raiserDirectory.map(raiser => [raiser.name, raiser.barangay, raiser.heads, raiser.readyToSell, [...raiser.breeds].join('; ')]));
     logExportEvent('raisers-directory', 'csv', raiserDirectory.length);
   };
 
@@ -2083,7 +2076,6 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
                 <thead>
                   <tr className="bg-slate-100 border-b border-stone-300 text-slate-800 font-black uppercase text-[10px]">
                     <th className="border border-stone-300 p-2">#</th>
-                    {isColVisible('rsbsa') && <th className="border border-stone-300 p-2">RSBSA ID</th>}
                     {isColVisible('name') && <th className="border border-stone-300 p-2"><InterfaceText source="Farmer Full Name" /></th>}
                     {isColVisible('address') && <th className="border border-stone-300 p-2"><InterfaceText source="Barangay" /></th>}
                     {isColVisible('birthday') && <th className="border border-stone-300 p-2">Farmer Birthday</th>}
@@ -2102,11 +2094,6 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
                       <td className="border border-stone-300 p-2 text-stone-500 font-mono text-center">
                         {idx + 1}
                       </td>
-                      {isColVisible('rsbsa') && (
-                        <td className="border border-stone-300 p-2 font-mono text-blue-700 font-semibold">
-                          {getFormattedRsbsaId(swine)}
-                        </td>
-                      )}
                       {isColVisible('name') && (
                         <td className="border border-stone-300 p-2 font-bold text-slate-900 uppercase">
                           {swine.farmerName}
@@ -2227,7 +2214,6 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
                 <thead>
                   <tr className="border-b border-stone-300 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-600">
                     <th className="px-2 py-2">#</th>
-                    <th className="px-2 py-2">RSBSA ID</th>
                     <th className="px-2 py-2">Raiser</th>
                     <th className="px-2 py-2">Barangay</th>
                     <th className="px-2 py-2 text-right">Heads</th>
@@ -2239,7 +2225,6 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
                   {raiserDirectory.map((raiser, index) => (
                     <tr key={`${raiser.name}|${raiser.barangay}`}>
                       <td className="px-2 py-2 text-stone-500">{index + 1}</td>
-                      <td className="px-2 py-2 font-mono text-[11px] text-blue-700">{raiser.rsbsa}</td>
                       <td className="px-2 py-2 font-bold uppercase text-slate-900">{raiser.name}</td>
                       <td className="px-2 py-2">{raiser.barangay}</td>
                       <td className="px-2 py-2 text-right font-bold">{raiser.heads}</td>

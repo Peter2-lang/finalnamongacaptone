@@ -1,4 +1,5 @@
 import {fetchReadBounded} from './readFetch';
+import { normalizeRegistrySchema } from '../utils/registryFieldUtils';
 import { requestJson } from './http.ts';
 import { uploadLegalDocumentDirect } from './directUpload.ts';
 import {
@@ -1797,7 +1798,7 @@ Prepared for regional trade accreditation and ASF Green Zone maintenance.`,
         });
       }
     }
-    return stored;
+    return normalizeRegistrySchema(stored);
   },
 
   async saveRegistryFormSchema(schema: RegistryFormSchema): Promise<RegistryFormSchema> {

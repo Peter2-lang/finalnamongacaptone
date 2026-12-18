@@ -558,7 +558,7 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
               farm_name:['farmName'],farmer_address:['farmerAddress'],birth_date:['birthDate','ageDays','ageMonths'],age_months:['ageMonths','ageDays'],
               actual_weight_kg:['actualWeightKg','weightKg'],swine_type:['swineType'],farm_scale:['farmScale'],asf_zone:['asfZone'],
               ready_to_sell:['readyToSell'],price_estimate:['estimatedPricePhp'],latitude:['latitude'],longitude:['longitude'],
-              pen_capacity:['penCapacity'],rsbsa_id:['rsbsaId'],breed:['breed'],gender:['gender'],notes:['notes'],status:['status'],
+              pen_capacity:['penCapacity'],breed:['breed'],gender:['gender'],notes:['notes'],status:['status'],
             };
             mappings.filter(mapping => mapping.matchStatus === 'matched_core' && row.rawData[mapping.fileHeader] !== undefined && row.rawData[mapping.fileHeader] !== null && row.rawData[mapping.fileHeader] !== '').forEach(mapping => {
               for (const property of properties[mapping.targetFieldKey] || []) patch[property] = (row.mappedRecord as any)[property];

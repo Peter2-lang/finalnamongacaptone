@@ -71,7 +71,11 @@ import {
   formatFieldValue,
   getAllActiveFields,
   getFieldValue,
+  isDuplicateOrRetiredField,
   matchRecordSearch,
+  normalizeRegistrySchema,
+  RECORD_CARD_FIELD_IDS,
+  RECORD_SUMMARY_FIELD_IDS,
 } from '../../utils/registryFieldUtils';
 import { printDocument } from '../../utils/printUtils';
 import { downloadElementAsPdf } from '../../utils/pdfUtils';
@@ -651,7 +655,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
     const handleSchemaChange = (e: Event) => {
       const customEvent = e as CustomEvent<RegistryFormSchema>;
       if (customEvent.detail) {
-        setFormSchema(customEvent.detail);
+        setFormSchema(normalizeRegistrySchema(customEvent.detail));
       } else {
         setFormSchema(storageService.getRegistryFormSchema());
       }
@@ -857,16 +861,14 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
               earTagClean.includes(qClean) ||
               explicitPigIdClean.includes(qClean)));
 
-        // Owner Name matching (Farmer Name, Farm Name, RSBSA ID, Contact)
+        // Owner Name matching (Farmer Name, Farm Name, Contact)
         const farmerRaw = (s.farmerName || '').toLowerCase();
         const farmRaw = (s.farmName || '').toLowerCase();
-        const rsbsaRaw = (s.rsbsaId || '').toLowerCase();
         const contactRaw = (s.farmerContact || '').toLowerCase();
 
         const matchesOwner =
           farmerRaw.includes(q) ||
           farmRaw.includes(q) ||
-          rsbsaRaw.includes(q) ||
           contactRaw.includes(q);
 
         // General / Secondary matching
@@ -2626,7 +2628,6 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                     ['ASF zone', getAsfZoneLabel(swine.computedAsfZone)],
                     ['Farmer contact', swine.farmerContact || '—'],
                     ['Farmer address', swine.farmerAddress || '—'],
-                    ['RSBSA ID', swine.rsbsaId || '—'],
                     ['Farm name', swine.farmName || '—'],
                     ['Farm type', swine.farmType || '—'],
                     ['Pen capacity', swine.penCapacity ?? '—'],
@@ -2638,7 +2639,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                       <span className="text-stone-800">{value}</span>
                     </div>
                   ))}
-                  {activeFields.map(item => (
+                  {activeFields.filter(item => !isDuplicateOrRetiredField(item.field, RECORD_CARD_FIELD_IDS)).map(item => (
                     <div key={item.field.id} className="min-w-0 break-words rounded-lg bg-stone-50 p-2">
                       <span className="font-semibold text-stone-600">{registryFieldLabel(item.field)}: </span>
                       <span className="text-stone-800">
@@ -3595,7 +3596,8 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
               {formSchema.sections
                 .filter(sec => sec.visible !== false)
                 .map(section => {
-                  const secFields = (section.fields || []).filter(f => f.visible !== false);
+                  // Breed, sex, birth date, etc. are already in the summary above; RSBSA is retired.
+                  const secFields = (section.fields || []).filter(f => f.visible !== false && !isDuplicateOrRetiredField(f, RECORD_SUMMARY_FIELD_IDS));
                   if (secFields.length === 0) return null;
 
                   return (

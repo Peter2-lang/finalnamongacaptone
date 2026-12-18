@@ -25,6 +25,58 @@ export function getFieldKey(field: RegistryFormField): string {
   return toFieldKey(field.label, field.id);
 }
 
+/**
+ * Fields that are no longer collected or shown. RSBSA is outside the scope of the swine
+ * registry; stored values are kept in the database but never displayed or entered.
+ */
+const RETIRED_FIELD_IDS = new Set(['fld_rsbsa_id']);
+const RETIRED_FIELD_KEYS = new Set(['rsbsa', 'rsbsa_id', 'rsbsa_reference_number', 'rsbsa_no']);
+export function isRetiredRegistryField(field: RegistryFormField): boolean {
+  return RETIRED_FIELD_IDS.has(field.id) || RETIRED_FIELD_KEYS.has(getFieldKey(field).toLowerCase());
+}
+
+/** The ear tag is the Pig ID Tag the registry assigns on save; nobody types it in the single-entry form. */
+export function isAutoAssignedTagField(field: RegistryFormField): boolean {
+  return field.id === 'fld_ear_tag' || ['ear_tag', 'ear_tag_microchip_id', 'ear_tag_no', 'eartagno'].includes(getFieldKey(field).toLowerCase());
+}
+
+/** Registry fields already shown in the record summary (details window), so they are not listed twice. */
+export const RECORD_SUMMARY_FIELD_IDS = new Set([
+  'fld_ear_tag', 'fld_farmer_name', 'fld_barangay', 'fld_birth_date', 'fld_breed', 'fld_gender',
+  'fld_weight_kg', 'fld_swine_category', 'fld_gps_coordinates', 'fld_ready_to_sell', 'fld_rsbsa_id',
+]);
+/** Fields already printed in the fixed list of a record card (records page, phone view). */
+export const RECORD_CARD_FIELD_IDS = new Set([
+  ...RECORD_SUMMARY_FIELD_IDS, 'fld_contact_phone', 'fld_residential_address', 'fld_farm_name',
+  'fld_capacity', 'fld_farm_classification',
+]);
+/** True when the field is shown elsewhere already or retired. */
+export function isDuplicateOrRetiredField(field: RegistryFormField, shownIds: Set<string>): boolean {
+  return shownIds.has(field.id) || isRetiredRegistryField(field);
+}
+
+/**
+ * Cleans a saved/cloud form schema: one "Breed" and one "Sex" field label, no RSBSA field or
+ * RSBSA wording in help texts. Pure; returns a new schema when anything changed.
+ */
+export function normalizeRegistrySchema(schema: RegistryFormSchema): RegistryFormSchema {
+  if (!schema?.sections) return schema;
+  const stripRsbsa = (text?: string) => text?.replace(/\s*[/,]?\s*RSBSA\b/gi, '').trim();
+  return {
+    ...schema,
+    sections: schema.sections.map(section => ({
+      ...section,
+      fields: (section.fields || []).map(field => {
+        const next: RegistryFormField = { ...field, helpText: stripRsbsa(field.helpText) };
+        if (field.id === 'fld_breed') { next.label = 'Breed'; if (/swine breed/i.test(field.placeholder || '')) next.placeholder = 'Select breed'; }
+        if (field.id === 'fld_gender') next.label = 'Sex';
+        if (isRetiredRegistryField(field)) next.visible = false;
+        return next;
+      }),
+    })),
+  };
+}
+
 export interface ActiveFieldItem {
   field: RegistryFormField;
   section: RegistryFormSection;
@@ -41,7 +93,7 @@ export function getAllActiveFields(schema: RegistryFormSchema): ActiveFieldItem[
   for (const section of schema.sections) {
     if (section.visible === false) continue;
     for (const field of section.fields || []) {
-      if (field.visible === false) continue;
+      if (field.visible === false || isRetiredRegistryField(field)) continue;
       activeFields.push({
         field,
         section,

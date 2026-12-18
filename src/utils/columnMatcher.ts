@@ -188,8 +188,8 @@ export const CORE_SWINE_FIELDS: CoreFieldDef[] = [
   },
   {
     key: 'breed',
-    label: 'Swine Breed',
-    labelEn: 'Swine Breed',
+    label: 'Breed',
+    labelEn: 'Breed',
     labelCeb: 'Matang / Breed sa Baboy',
     labelFil: 'Lahi / Breed ng Baboy',
     aliases: [
@@ -298,20 +298,6 @@ export const CORE_SWINE_FIELDS: CoreFieldDef[] = [
     type: 'number',
     required: false,
     helpText: 'Projected value in Philippine Pesos',
-  },
-  {
-    key: 'rsbsa_id',
-    label: 'RSBSA Reference Number',
-    labelEn: 'RSBSA Reference Number',
-    labelCeb: 'Numero sa Rehistro sa RSBSA',
-    labelFil: 'Numero ng Rehistro sa RSBSA',
-    aliases: [
-      'rsbsa', 'rsbsa id', 'rsbsa no', 'rsbsa reference', 'rsbsa reference number',
-      'rsbsa_id', 'registry system for basic sectors in agriculture'
-    ],
-    type: 'text',
-    required: false,
-    helpText: 'DA RSBSA Farmer Reference Code',
   },
   {
     key: 'latitude',
@@ -719,6 +705,16 @@ export function analyzeImportColumns(
       });
       return;
     }
+    // RSBSA numbers are not part of the swine registry: recognise the column and skip it.
+    if (!matchedCore && /\brsbsa\b|registry system for basic sectors/.test(norm)) {
+      mappings.push({
+        fileHeader: rawHeader, normalizedHeader: norm, targetFieldKey: `rsbsa_${mappings.length}`,
+        targetFieldLabel: `${rawHeader} (RSBSA is not collected, not imported)`, matchStatus: 'ignored', isNewField: false,
+        detectedDataType: 'text', sampleValues, labelEn: rawHeader, labelCeb: rawHeader, labelFil: rawHeader,
+        isRequired: false, createField: false, searchable: false, filterable: false, sortable: false, exportable: false, printable: false,
+      });
+      return;
+    }
     // Separate name parts are combined into the farmer name column instead of new fields.
     if (!matchedCore && /^(last|first|middle|given|family|sur)\s*name$|^(surname|apelyido|middle initial|mi)$/.test(norm)) {
       mappings.push({
@@ -1009,7 +1005,6 @@ export function validateImportRow(
     readyToSell: core.ready_to_sell ?? false,
     estimatedPricePhp: core.price_estimate,
     penCapacity: core.pen_capacity,
-    rsbsaId: String(core.rsbsa_id ?? ''),
     latitude: validCoordinates ? core.latitude : 0, longitude: validCoordinates ? core.longitude : 0,
     status: String(core.status || 'healthy').toLowerCase() as any,
     notes: String(core.notes ?? ''), registeredAt: new Date().toISOString(),
