@@ -131,7 +131,7 @@ export const INITIAL_REGISTRY_FORM_SCHEMA: RegistryFormSchema = {
           label: 'Farmer Full Name',
           type: 'text',
           placeholder: "Enter farmer's full name (Last, First, Middle)",
-          helpText: 'Must match official government ID / RSBSA',
+          helpText: 'Must match official government ID',
           required: true,
           visible: true,
         },
@@ -151,7 +151,7 @@ export const INITIAL_REGISTRY_FORM_SCHEMA: RegistryFormSchema = {
           placeholder: '08-64-08-XXX-XXXXXX',
           helpText: 'Registry System for Basic Sectors in Agriculture ID',
           required: false,
-          visible: true,
+          visible: false, // retired: not collected by the swine registry
         },
         {
           id: 'fld_email',
@@ -189,9 +189,9 @@ export const INITIAL_REGISTRY_FORM_SCHEMA: RegistryFormSchema = {
         },
         {
           id: 'fld_breed',
-          label: 'Swine Breed',
+          label: 'Breed',
           type: 'breed_select',
-          placeholder: 'Select Swine Breed',
+          placeholder: 'Select breed',
           helpText: 'Select dominant genetics or native stock',
           required: true,
           visible: true,
@@ -218,7 +218,7 @@ export const INITIAL_REGISTRY_FORM_SCHEMA: RegistryFormSchema = {
         },
         {
           id: 'fld_gender',
-          label: 'Gender / Castration Status',
+          label: 'Sex',
           type: 'radio',
           helpText: 'Biological sex and surgical status',
           required: true,

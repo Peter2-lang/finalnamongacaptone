@@ -279,7 +279,7 @@ export const AgentCatalog: React.FC<AgentCatalogProps> = ({ swineList, barangays
 
           {/* Breed Filter */}
           <div>
-            <label className="block text-[11px] font-bold text-stone-600 mb-1"><InterfaceText source="Swine Breed" /></label>
+            <label className="block text-[11px] font-bold text-stone-600 mb-1"><InterfaceText source="Breed" /></label>
             <select
               value={selectedBreed}
               onChange={e => setSelectedBreed(e.target.value)}

@@ -264,9 +264,11 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
             AND ($5::text IS NULL OR a.table_name = $5)
             AND ($6 = '' OR COALESCE(u.full_name, u.name, a.new_data->>'username', '') ILIKE '%' || $6 || '%'
                  OR COALESCE(a.new_data->>'entityId', a.record_id::text, '') ILIKE '%' || $6 || '%')
+            -- The Super Admin's own activity is visible only to the Super Admin.
+            AND ($8::boolean OR COALESCE(u.role, a.new_data->>'role', '') <> 'super_admin')
           ORDER BY a.created_at DESC
           LIMIT $7`,
-        [before, from, to, action, module, search.replace(/[%_\\]/g, ch => '\\' + ch), limit + 1],
+        [before, from, to, action, module, search.replace(/[%_\\]/g, ch => '\\' + ch), limit + 1, Boolean(user.isSuperAdmin)],
       );
       const rows = result.rows.slice(0, limit).map((row: any) => ({
         id: row.id,

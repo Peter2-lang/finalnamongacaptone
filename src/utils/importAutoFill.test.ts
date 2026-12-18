@@ -15,7 +15,7 @@ const mapHeaders = (headers: string[]) => Object.fromEntries(
 
 test('common DA / barangay list headers auto-fill the registry fields', () => {
   assert.deepEqual(mapHeaders(['No.', 'RSBSA No.', 'Name of Farmer', 'Brgy.', 'Purok/Sitio', 'Contact No.', 'Sex', 'Date of Birth', 'No. of Heads', 'Breed', 'Classification', 'Remarks']), {
-    'No.': 'ignored', 'RSBSA No.': 'rsbsa_id', 'Name of Farmer': 'farmer_name', 'Brgy.': 'barangay', 'Purok/Sitio': 'farmer_address',
+    'No.': 'ignored', 'RSBSA No.': 'ignored', 'Name of Farmer': 'farmer_name', 'Brgy.': 'barangay', 'Purok/Sitio': 'farmer_address',
     'Contact No.': 'farmer_contact', Sex: 'gender', 'Date of Birth': 'birth_date', 'No. of Heads': 'head_count', Breed: 'breed',
     Classification: 'swine_type', Remarks: 'notes',
   });
