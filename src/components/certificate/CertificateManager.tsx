@@ -1,4 +1,6 @@
 import { logExportEvent } from '../../services/activityLogApi';
+import { PrintLogoRow, PrintLogoSlot } from '../common/PrintLogos';
+import { PrintLogoManager } from '../common/PrintLogoManager';
 import {usePagePreference,text,dateFilter,choice} from '../../hooks/usePagePreference';
 import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
@@ -29,6 +31,7 @@ import {
   Download,
   ShieldAlert,
   Lock,
+  Image as ImageIcon,
 } from 'lucide-react';
 import {
   SwineRecord,
@@ -236,6 +239,22 @@ interface ColumnConfig {
   visible: boolean;
 }
 
+/** Opens the certificate editor as a pop-up over the page (no scrolling down to find it). */
+const CertificateEditorDialog: React.FC<{ onClose: () => void; children: React.ReactNode }> = ({ onClose, children }) => {
+  // The editor keeps its own Close button; Escape is not used so unsaved edits are never lost by accident.
+  void onClose;
+  useEffect(() => {
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = previous; };
+  }, []);
+  return (
+    <div className="certificate-editor-dialog fixed inset-0 z-[60] flex items-stretch justify-center bg-black/60 p-2 backdrop-blur-xs sm:p-4" role="dialog" aria-modal="true" aria-label="Edit certificate template">
+      <div className="h-full w-full max-w-[1600px]">{children}</div>
+    </div>
+  );
+};
+
 export const CertificateManager: React.FC<CertificateManagerProps> = ({
   swineList,
   barangays,
@@ -339,6 +358,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
     }
   }, [currentUser?.id]);
   const [isTemplateEditorOpen, setIsTemplateEditorOpen] = useState(false);
+  const [isPrintLogoManagerOpen, setIsPrintLogoManagerOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<CertificateTemplate | undefined>(undefined);
   const [latestSavedTemplate, setLatestSavedTemplate] = useState<CertificateTemplate | null>(null);
 
@@ -1189,6 +1209,16 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
 
           {/* Right Tools: Columns Picker & Reset */}
           <div className="flex items-center gap-2 relative">
+            {documentType !== 'barangay_certification' && (
+              <button
+                type="button"
+                onClick={() => setIsPrintLogoManagerOpen(true)}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 transition hover:bg-amber-100"
+                title="Logos printed on reports and documents"
+              >
+                <ImageIcon className="h-3.5 w-3.5" /> Logos
+              </button>
+            )}
             {documentType === 'masterlist' && (
               <>
                 <button
@@ -1811,8 +1841,8 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
             >
               {/* Official Municipal Header */}
               <div className="flex items-center justify-between border-b-2 border-slate-900 pb-5">
-                <div className="w-20 h-20 shrink-0 flex items-center justify-center">
-                  <SealMunicipality className="w-18 h-18" />
+                <div className="min-w-20 h-20 shrink-0 flex items-center justify-start">
+                  <PrintLogoSlot position="left" sizeClass="h-18 w-18" fallback={<SealMunicipality className="w-18 h-18" />} />
                 </div>
 
                 <div className="text-center font-sans">
@@ -1826,8 +1856,8 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
                   </div>
                 </div>
 
-                <div className="w-20 h-20 shrink-0 flex items-center justify-center">
-                  <SealDA className="w-18 h-18" />
+                <div className="min-w-20 h-20 shrink-0 flex items-center justify-end">
+                  <PrintLogoSlot position="right" sizeClass="h-18 w-18" fallback={<SealDA className="w-18 h-18" />} />
                 </div>
               </div>
 
@@ -2025,11 +2055,11 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
           >
             {/* Masterlist Official Header */}
             <div className="text-center space-y-1 border-b border-stone-200 pb-4">
-              <div className="flex items-center justify-center gap-3 mb-2">
-                <SealDA className="w-12 h-12" />
-                <SealMunicipality className="w-12 h-12" />
-                <SealBagongPilipinas className="w-12 h-12" />
-              </div>
+              <PrintLogoRow className="mb-2" sizeClass="h-12 w-12" fallback={
+                <div className="flex items-center justify-center gap-3 mb-2">
+                  <SealDA className="w-12 h-12" /><SealMunicipality className="w-12 h-12" /><SealBagongPilipinas className="w-12 h-12" />
+                </div>
+              } />
               <p className="text-xs font-semibold text-stone-600 uppercase">
                 Republic of the Philippines • Department of Agriculture
               </p>
@@ -2277,11 +2307,11 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
             >
               {/* Header */}
               <div className="text-center space-y-1 border-b border-stone-200 pb-4">
-                <div className="flex items-center justify-center gap-3 mb-2">
-                  <SealDA className="w-12 h-12" />
-                  <SealMunicipality className="w-12 h-12" />
-                  <SealBagongPilipinas className="w-12 h-12" />
-                </div>
+                <PrintLogoRow className="mb-2" sizeClass="h-12 w-12" fallback={
+                  <div className="flex items-center justify-center gap-3 mb-2">
+                    <SealDA className="w-12 h-12" /><SealMunicipality className="w-12 h-12" /><SealBagongPilipinas className="w-12 h-12" />
+                  </div>
+                } />
                 <p className="text-xs font-semibold text-stone-600 uppercase">
                   Republic of the Philippines • Department of Agriculture • Region VIII
                 </p>
@@ -2401,6 +2431,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
 
       {/* Dynamic Certificate Template Editor & Customizer Modal */}
       {isTemplateEditorOpen && (
+        <CertificateEditorDialog onClose={() => setIsTemplateEditorOpen(false)}>
         <CertificateTemplateEditor
           initialTemplate={editingTemplate}
           userRole={currentUser?.role}
@@ -2418,7 +2449,10 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
             return persisted;
           }}
         />
+        </CertificateEditorDialog>
       )}
+
+      <PrintLogoManager isOpen={isPrintLogoManagerOpen} onClose={() => setIsPrintLogoManagerOpen(false)} canEdit={isUserAdmin} />
 
       {/* Logo & Seal Customizer Modal */}
       <CertificateLogoCustomizer

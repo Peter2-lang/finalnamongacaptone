@@ -1,4 +1,5 @@
 import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
+import { PrintLogoRow } from '../common/PrintLogos';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
 import {useCloudItems} from '../../hooks/useCloudItems';
 import React, { useState, useEffect, useRef } from 'react';
@@ -410,11 +411,11 @@ For your information and official file.`,
             >
               {/* Header */}
               <div className="text-center space-y-1 border-b border-stone-300 pb-4 font-sans">
-                <div className="flex items-center justify-center gap-4 mb-2">
-                  <SealDA className="w-14 h-14" />
-                  <SealMunicipality className="w-14 h-14" />
-                  <SealBagongPilipinas className="w-14 h-14" />
-                </div>
+                <PrintLogoRow className="mb-2 gap-4" sizeClass="h-14 w-14" fallback={
+                  <div className="flex items-center justify-center gap-4 mb-2">
+                    <SealDA className="w-14 h-14" /><SealMunicipality className="w-14 h-14" /><SealBagongPilipinas className="w-14 h-14" />
+                  </div>
+                } />
                 <p className="text-xs font-semibold text-stone-600 uppercase">{"Republic of the Philippines • Province of Southern Leyte"}</p>
                 <h2 className="text-sm font-black uppercase text-stone-900">{"OFFICE OF THE MUNICIPAL AGRICULTURIST"}</h2>
                 <p className="text-xs font-bold text-stone-700">{"Municipality of Hinunangan"}</p>

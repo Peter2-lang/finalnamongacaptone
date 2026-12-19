@@ -1,4 +1,7 @@
 import { alertError } from '../../utils/toast';
+import { paginateForPrint, PRINT_ROWS_PER_PAGE_OPTIONS } from '../../utils/printPagination';
+import { PrintLogoSlot } from '../common/PrintLogos';
+import { PrintLogoManager } from '../common/PrintLogoManager';
 import { StickyScrollX } from '../common/StickyScrollX';
 import { buildFarmerGroupKeys } from '../../utils/farmerIdentity';
 import { AddFarmerSwineModal } from './AddFarmerSwineModal';
@@ -64,7 +67,6 @@ import {
   FarmerSelection,
 } from '../../types';
 import { storageService } from '../../services/storageService';
-import { mediaApi } from '../../services/api';
 import { ImportSwineModal } from './ImportSwineModal';
 import {
   ActiveFieldItem,
@@ -644,11 +646,8 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
     };
   }, [printSingleRecord, pendingPdfRecordId]);
 
-  // Logo customization for Official Print Report
-  const [reportLeftLogo, setReportLeftLogo] = useState<string>('/icon.svg');
-  const [reportRightLogo, setReportRightLogo] = useState<string>('/icon.svg');
-  const [showLogoCustomizer, setShowLogoCustomizer] = useState<boolean>(false);
-  const [logoSaveSuccess, setLogoSaveSuccess] = useState<boolean>(false);
+  // Logos on printed documents are managed centrally (shared with all users).
+  const [showLogoManager, setShowLogoManager] = useState<boolean>(false);
 
   // Sync Schema Changes
   useEffect(() => {
@@ -664,17 +663,6 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
     return () => window.removeEventListener('da_registry_schema_change', handleSchemaChange);
   }, []);
 
-  // Load Certificate Config Logos
-  useEffect(() => {
-    try {
-      const certConf = storageService.getCertificateConfig();
-      if (certConf.daLogoUrl) setReportLeftLogo(certConf.daLogoUrl);
-      if (certConf.lguLogoUrl) setReportRightLogo(certConf.lguLogoUrl);
-    } catch {
-      // ignore
-    }
-  }, []);
-
   const filterSignature=JSON.stringify([customColumnFilters,searchTerm,searchScope,selectedBarangay,swineTypeFilter,farmScaleFilter,asfZoneFilter,statusFilter,biosecurityFilter,readyFilter,ageFilter,registeredFrom,registeredTo,showArchived]);
   const previousFilters=useRef({signature:filterSignature,navigation:preferenceNavigationVersion()});
   useEffect(()=>{
@@ -688,36 +676,6 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
     return getAllActiveFields(formSchema);
   }, [formSchema]);
 
-  // Handle Logo Save
-  const handleSaveReportLogos = () => {
-    try {
-      const currentConf = storageService.getCertificateConfig();
-      storageService.saveCertificateConfig({
-        ...currentConf,
-        daLogoUrl: reportLeftLogo,
-        lguLogoUrl: reportRightLogo,
-      });
-      setLogoSaveSuccess(true);
-      setTimeout(() => setLogoSaveSuccess(false), 2000);
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const handleLogoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>, position: 'left' | 'right') => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const asset = await mediaApi.uploadFile(file, 'report-logos');
-      if (position === 'left') {
-        setReportLeftLogo(asset.fileUrl);
-      } else {
-        setReportRightLogo(asset.fileUrl);
-      }
-    } catch (error) {
-      alertError(error instanceof Error ? error.message : 'Unable to upload report logo to Supabase Storage.');
-    }
-  };
 
   const toggleColumnVisibility = (fieldId: string) => {
     setVisibleColumnIds(prev => ({
@@ -1005,6 +963,27 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
   const registryPrintRecords = printRecordScope === 'selected'
     ? selectedFilteredRecords
     : sortedRecords;
+  // Printed report: one barangay or all, split into pages (optionally a new page per barangay).
+  const [printBarangay, setPrintBarangay] = useState<string>('all');
+  const [printRowsPerPage, setPrintRowsPerPage] = useState<number>(20);
+  const [printPagePerBarangay, setPrintPagePerBarangay] = useState<boolean>(true);
+  const printBarangayOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const record of registryPrintRecords) counts.set(record.barangay || 'Unassigned', (counts.get(record.barangay || 'Unassigned') || 0) + 1);
+    return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [registryPrintRecords]);
+  const reportRecords = useMemo(
+    () => printBarangay === 'all' ? registryPrintRecords : registryPrintRecords.filter(record => (record.barangay || 'Unassigned') === printBarangay),
+    [printBarangay, registryPrintRecords]
+  );
+  const reportPages = useMemo(
+    () => paginateForPrint(reportRecords, printRowsPerPage, printBarangay === 'all' && printPagePerBarangay ? record => record.barangay || 'Unassigned' : undefined, { firstPageReserve: 4, lastPageReserve: 5 }),
+    [reportRecords, printRowsPerPage, printBarangay, printPagePerBarangay]
+  );
+  useEffect(() => {
+    // Opening the print window starts from the barangay chosen in the page filters.
+    if (showPrintModal) setPrintBarangay(selectedBarangay && selectedBarangay !== 'all' ? selectedBarangay : 'all');
+  }, [showPrintModal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // One dropdown per farmer: same name + barangay (contact-aware), regardless of farmer row IDs.
   const farmerKeyById = useMemo(() => buildFarmerGroupKeys(swineList), [swineList]);
@@ -3873,7 +3852,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
           role="dialog"
           aria-modal="true"
           aria-labelledby="swine-print-title"
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/70 p-2 backdrop-blur-xs sm:p-4"
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-2 backdrop-blur-xs sm:p-4"
         >
           <div className="my-auto flex max-h-[calc(100dvh-1rem)] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-2xl animate-fadeIn sm:max-h-[calc(100dvh-2rem)]">
             {/* Action Bar */}
@@ -3909,7 +3888,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
               {/* Header */}
               <div className="text-center border-b-2 border-emerald-800 pb-4">
                 <div className="flex items-center justify-between gap-4 mb-2">
-                  <img src={reportLeftLogo} alt={translateInterfaceText("Left Seal")} className="w-16 h-16 object-contain" />
+                  <PrintLogoSlot position="left" sizeClass="h-16 w-16" fallback={<img src="/icon.svg" alt={translateInterfaceText("Left Seal")} className="w-16 h-16 object-contain" />} />
                   <div className="flex-1">
                     <p className="text-[11px] uppercase tracking-wider text-stone-600 font-medium"><InterfaceText source="Republic of the Philippines • Province of Southern Leyte" /></p>
                     <h2 className="text-base font-black text-emerald-950 tracking-tight">
@@ -3917,7 +3896,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                     </h2>
                     <h3 className="text-xs font-bold text-emerald-800"><InterfaceText source="OFFICE OF THE MUNICIPAL AGRICULTURIST" /></h3>
                   </div>
-                  <img src={reportRightLogo} alt={translateInterfaceText("Right Seal")} className="w-16 h-16 object-contain" />
+                  <PrintLogoSlot position="right" sizeClass="h-16 w-16" fallback={<img src="/icon.svg" alt={translateInterfaceText("Right Seal")} className="w-16 h-16 object-contain" />} />
                 </div>
                 <h4 className="text-sm font-black uppercase text-stone-900 mt-3 tracking-wide">
                   HINUNANGAN SWINE REGISTRY - OFFICIAL SWINE RECORD
@@ -4119,7 +4098,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
 
       {/* ===================== TABLE PRINT REPORT MODAL ===================== */}
       {showPrintModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/70 backdrop-blur-xs p-4 overflow-y-auto">
           <div className="relative bg-white w-full max-w-5xl rounded-2xl shadow-2xl overflow-hidden my-6 border border-stone-200">
             <button
               type="button"
@@ -4144,29 +4123,25 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowLogoCustomizer(!showLogoCustomizer)}
-                  className={`text-xs font-semibold px-3 py-1.5 rounded-lg border flex items-center gap-1.5 transition cursor-pointer ${
-                    showLogoCustomizer
-                      ? 'bg-amber-500/20 border-amber-400 text-amber-300'
-                      : 'border-stone-700 bg-stone-800 text-stone-300 hover:bg-stone-700'
-                  }`}
-                  title="Change Official Logos & Seals"
+                  onClick={() => setShowLogoManager(true)}
+                  className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-stone-700 bg-stone-800 text-stone-300 hover:bg-stone-700 flex items-center gap-1.5 transition cursor-pointer"
+                  title="Logos printed on reports and documents"
                 >
                   <ImageIcon className="w-3.5 h-3.5 text-amber-400" />
-                  <span>{showLogoCustomizer ? 'Close Logos' : 'Change Logos'}</span>
+                  <span>Logos</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => {
-                    if (registryPrintRecords.length === 0) {
+                    if (reportRecords.length === 0) {
                       setPrintValidationError('No records match this print selection. Select records or change the filters.');
                       return;
                     }
                     setPrintValidationError(null);
                     triggerScopedPrint('registry-report');
                   }}
-                  disabled={registryPrintRecords.length === 0}
+                  disabled={reportRecords.length === 0}
                   className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition cursor-pointer shadow-xs"
                 >
                   <Printer className="w-3.5 h-3.5" /> Print Now
@@ -4205,8 +4180,29 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                   Selected {selectedFilteredRecords.length} filtered records
                 </label>
               </fieldset>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex items-center gap-2 font-semibold text-stone-800">
+                  <InterfaceText source="Barangay" />
+                  <select value={printBarangay} onChange={e => setPrintBarangay(e.target.value)} className="min-h-9 rounded-lg border border-stone-300 bg-white px-2 text-xs">
+                    <option value="all">All barangays ({registryPrintRecords.length})</option>
+                    {printBarangayOptions.map(([name, count]) => <option key={name} value={name}>{name} ({count})</option>)}
+                  </select>
+                </label>
+                <label className="inline-flex items-center gap-2 font-semibold text-stone-800">
+                  Rows per page
+                  <select value={printRowsPerPage} onChange={e => setPrintRowsPerPage(Number(e.target.value))} className="min-h-9 rounded-lg border border-stone-300 bg-white px-2 text-xs">
+                    {PRINT_ROWS_PER_PAGE_OPTIONS.map(n => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                </label>
+                {printBarangay === 'all' && (
+                  <label className="inline-flex items-center gap-2 font-semibold text-stone-800">
+                    <input type="checkbox" checked={printPagePerBarangay} onChange={e => setPrintPagePerBarangay(e.target.checked)} />
+                    New page for each barangay
+                  </label>
+                )}
+              </div>
               <p className="font-semibold text-stone-700" role="status">
-                Print preview: {registryPrintRecords.length}{" "}<InterfaceText source="record" />{registryPrintRecords.length === 1 ? '' : 's'}
+                {reportRecords.length}{" "}<InterfaceText source="record" />{reportRecords.length === 1 ? '' : 's'} · {reportPages.length} page{reportPages.length === 1 ? '' : 's'}
               </p>
             </div>
 
@@ -4216,215 +4212,112 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
               </p>
             )}
 
-            {/* Expandable Logo Customizer Panel */}
-            {showLogoCustomizer && (
-              <div className="bg-amber-50/70 border-b border-amber-200 p-4 space-y-3 animate-fadeIn">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-amber-950 text-xs flex items-center gap-1.5">
-                    <ImageIcon className="w-4 h-4 text-amber-700" />
-                    Customize & Save Official Report Logos
-                  </span>
-                  {logoSaveSuccess && (
-                    <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px] flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Logos Saved!
-                    </span>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                  <div className="bg-white p-3 rounded-xl border border-amber-200 space-y-2">
-                    <span className="font-bold text-stone-800 block text-[11px]">
-                      Left Header Logo (e.g. DA Emblem)
-                    </span>
-                    <div className="flex items-center gap-3">
-                      <img
-                        src={reportLeftLogo}
-                        alt="Left Logo"
-                        className="w-10 h-10 object-contain border p-1 rounded bg-stone-50"
-                      />
-                      <div className="flex-1 space-y-1">
-                        <input
-                          type="text"
-                          value={reportLeftLogo}
-                          onChange={e => setReportLeftLogo(e.target.value)}
-                          placeholder="/icon.svg or https://..."
-                          className="w-full px-2 py-1 border border-stone-300 rounded font-mono text-[10px]"
-                        />
-                        <label className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 hover:underline cursor-pointer">
-                          <Upload className="w-3 h-3" /> Upload Local Image
-                          <input
-                            type="file"
-                            accept="image/*"
-                            onChange={e => handleLogoFileUpload(e, 'left')}
-                            className="hidden"
-                          />
-                        </label>
+            {/* Printable Content Area: one sheet per page, each with the official header */}
+            <div data-print-document="registry-report" className="printable-document registry-report space-y-6 bg-stone-200/70 p-4 text-xs text-stone-800 sm:p-6">
+              {reportPages.map((page, pageIndex) => {
+                const isFirst = pageIndex === 0;
+                const isLast = pageIndex === reportPages.length - 1;
+                const pageBarangay = page.group || (printBarangay === 'all' ? 'All authorized barangays' : printBarangay);
+                return (
+                  <section key={`${page.group || 'all'}-${pageIndex}`} className="report-sheet mx-auto flex max-w-[13in] flex-col bg-white px-8 py-7 shadow-sm" aria-label={`Page ${pageIndex + 1} of ${reportPages.length}`}>
+                    {/* Official Header (repeated on every page) */}
+                    <header className="border-b-2 border-emerald-800 pb-3 text-center">
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="flex min-w-16 justify-start"><PrintLogoSlot position="left" sizeClass="h-16 w-16" fallback={<img src="/icon.svg" alt={translateInterfaceText("Left Seal")} className="h-16 w-16 object-contain" />} /></div>
+                        <div className="flex-1">
+                          <div className="mb-1 flex justify-center"><PrintLogoSlot position="center" sizeClass="h-10 w-10" /></div>
+                          <p className="text-[11px] font-medium uppercase tracking-wider text-stone-600"><InterfaceText source="Republic of the Philippines • Province of Southern Leyte" /></p>
+                          <h2 className="text-base font-black tracking-tight text-emerald-950">MUNICIPALITY OF HINUNANGAN</h2>
+                          <h3 className="text-xs font-bold text-emerald-800"><InterfaceText source="OFFICE OF THE MUNICIPAL AGRICULTURIST" /></h3>
+                        </div>
+                        <div className="flex min-w-16 justify-end"><PrintLogoSlot position="right" sizeClass="h-16 w-16" fallback={<img src="/icon.svg" alt={translateInterfaceText("Right Seal")} className="h-16 w-16 object-contain" />} /></div>
                       </div>
-                    </div>
-                  </div>
+                      <h4 className="mt-2 text-sm font-black uppercase tracking-wide text-stone-900">OFFICIAL SWINE REGISTRY &amp; MONITORING SUMMARY REPORT</h4>
+                      <p className="text-[10px] text-stone-600">
+                        Barangay: <strong>{pageBarangay}</strong> • Generated {new Date().toLocaleDateString()} • Hinunangan, Southern Leyte
+                      </p>
+                    </header>
 
-                  <div className="bg-white p-3 rounded-xl border border-amber-200 space-y-2">
-                    <span className="font-bold text-stone-800 block text-[11px]">
-                      Right Header Logo (e.g. Municipal Seal)
-                    </span>
-                    <div className="flex items-center gap-3">
-                      <img
-                        src={reportRightLogo}
-                        alt="Right Logo"
-                        className="w-10 h-10 object-contain border p-1 rounded bg-stone-50"
-                      />
-                      <div className="flex-1 space-y-1">
-                        <input
-                          type="text"
-                          value={reportRightLogo}
-                          onChange={e => setReportRightLogo(e.target.value)}
-                          placeholder="/icon.svg or https://..."
-                          className="w-full px-2 py-1 border border-stone-300 rounded font-mono text-[10px]"
-                        />
-                        <label className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 hover:underline cursor-pointer">
-                          <Upload className="w-3 h-3" /> Upload Local Image
-                          <input
-                            type="file"
-                            accept="image/*"
-                            onChange={e => handleLogoFileUpload(e, 'right')}
-                            className="hidden"
-                          />
-                        </label>
+                    {isFirst && (
+                      <div className="mt-4 grid grid-cols-4 gap-3 text-center">
+                        <div className="rounded-lg border border-stone-300 p-2">
+                          <span className="block text-[10px] text-stone-600">Total Listed Swine</span>
+                          <span className="text-sm font-bold text-stone-900">{reportRecords.length} <InterfaceText source="Heads" /></span>
+                        </div>
+                        <div className="rounded-lg border border-stone-300 p-2">
+                          <span className="block text-[10px] text-stone-600"><InterfaceText source="Ready for Market" /></span>
+                          <span className="text-sm font-bold text-stone-900">{reportRecords.filter(s => s.computedIsReady).length} <InterfaceText source="Heads" /></span>
+                        </div>
+                        <div className="rounded-lg border border-stone-300 p-2">
+                          <span className="block text-[10px] text-stone-600">Raisers</span>
+                          <span className="text-sm font-bold text-stone-900">{new Set(reportRecords.map(s => getFarmerGroupKey(s))).size}</span>
+                        </div>
+                        <div className="rounded-lg border border-stone-300 p-2">
+                          <span className="block text-[10px] text-stone-600">Barangays</span>
+                          <span className="text-sm font-bold text-stone-900">{new Set(reportRecords.map(s => s.barangay || 'Unassigned')).size}</span>
+                        </div>
                       </div>
-                    </div>
-                  </div>
-                </div>
+                    )}
 
-                <div className="flex justify-end gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setReportLeftLogo('/icon.svg');
-                      setReportRightLogo('/icon.svg');
-                    }}
-                    className="px-3 py-1 text-[11px] rounded-lg border border-stone-300 bg-white hover:bg-stone-50 text-stone-600 font-semibold cursor-pointer"
-                  ><InterfaceText source="Reset Defaults" /></button>
-                  <button
-                    type="button"
-                    onClick={handleSaveReportLogos}
-                    className="px-4 py-1 text-[11px] rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-bold flex items-center gap-1 cursor-pointer shadow-xs"
-                  >
-                    <Save className="w-3 h-3" /> Save Logos
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Printable Content Area */}
-            <div data-print-document="registry-report" className="p-8 space-y-6 text-xs text-stone-800 printable-document bg-white">
-              {/* Official Header */}
-              <div className="text-center border-b-2 border-emerald-800 pb-4">
-                <div className="flex items-center justify-between gap-4 mb-2">
-                  <img src={reportLeftLogo} alt={translateInterfaceText("Left Seal")} className="w-16 h-16 object-contain" />
-                  <div className="flex-1">
-                    <p className="text-[11px] uppercase tracking-wider text-stone-600 font-medium"><InterfaceText source="Republic of the Philippines • Province of Southern Leyte" /></p>
-                    <h2 className="text-base font-black text-emerald-950 tracking-tight">
-                      MUNICIPALITY OF HINUNANGAN
-                    </h2>
-                    <h3 className="text-xs font-bold text-emerald-800"><InterfaceText source="OFFICE OF THE MUNICIPAL AGRICULTURIST" /></h3>
-                  </div>
-                  <img src={reportRightLogo} alt={translateInterfaceText("Right Seal")} className="w-16 h-16 object-contain" />
-                </div>
-                <h4 className="text-sm font-black uppercase text-stone-900 mt-3 tracking-wide">
-                  OFFICIAL SWINE REGISTRY & MONITORING SUMMARY REPORT
-                </h4>
-                <p className="text-[10px] text-stone-500">
-                  Report Generated on: {new Date().toLocaleDateString()} • Hinunangan, Southern Leyte
-                  {' • '}<InterfaceText source="Barangay:" />{" "}{selectedBarangay === 'all' ? 'All authorized barangays' : selectedBarangay}
-                </p>
-              </div>
-
-              {/* Summary Metrics */}
-              <div className="grid grid-cols-4 gap-3 text-center">
-                <div className="bg-stone-50 p-2.5 rounded-xl border border-stone-200">
-                  <span className="text-stone-500 text-[10px] block">Total Listed Swine</span>
-                  <span className="font-bold text-base text-stone-900">{registryPrintRecords.length}{" "}<InterfaceText source="Heads" /></span>
-                </div>
-                <div className="bg-amber-50 p-2.5 rounded-xl border border-amber-200">
-                  <span className="text-amber-700 text-[10px] block"><InterfaceText source="Ready for Market" /></span>
-                  <span className="font-bold text-base text-amber-900">
-                    {registryPrintRecords.filter(s => s.computedIsReady).length}<InterfaceText source="Heads" /></span>
-                </div>
-                <div className="bg-red-50 p-2.5 rounded-xl border border-red-200">
-                  <span className="text-red-700 text-[10px] block">Biosecurity Alerts</span>
-                  <span className="font-bold text-base text-red-900">
-                    {registryPrintRecords.filter(s => s.computedHasWarning).length} Boars
-                  </span>
-                </div>
-                <div className="bg-stone-50 p-2.5 rounded-xl border border-stone-200">
-                  <span className="text-stone-500 text-[10px] block">Est. Market Value</span>
-                  <span className="font-bold text-base text-emerald-800">
-                    ₱{registryPrintRecords.reduce((acc, s) => acc + (Number(s.estimatedPricePhp) || 0), 0).toLocaleString()}
-                  </span>
-                </div>
-              </div>
-
-              {/* Report Table */}
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse border border-stone-300 text-[10px]">
-                  <thead className="bg-stone-100 font-bold text-stone-800 border-b border-stone-300">
-                    <tr>
-                      <th className="p-1.5 border border-stone-300 text-center w-8">#</th>
-                      <th className="p-1.5 border border-stone-300"><InterfaceText source="Pig ID Tag" /></th>
-                      {activePrintColumns.map(item => (
-                        <th key={item.field.id} className="p-1.5 border border-stone-300">{registryFieldLabel(item.field)}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-stone-200">
-                    {registryPrintRecords.length === 0 ? (
-                      <tr>
-                        <td colSpan={activePrintColumns.length + 2} className="p-6 text-center text-stone-600">
-                          No records match the selected print options.
-                        </td>
-                      </tr>
-                    ) : registryPrintRecords.map((s, idx) => (
-                      <tr key={s.id} className="hover:bg-stone-50">
-                        <td className="p-1.5 border border-stone-300 text-center font-mono text-stone-500">
-                          {idx + 1}
-                        </td>
-                        <td className="p-1.5 border border-stone-300 font-mono font-bold text-emerald-950">
-                          {s.computedPigId}
-                        </td>
-                        {activePrintColumns.map(item => (
-                          <td key={item.field.id} className="break-words p-1.5 border border-stone-300">
-                            {formatFieldValue(getFieldValue(s, item.field), item.field)}
-                          </td>
+                    <table className="mt-4 w-full border-collapse text-left text-[10px]">
+                      <thead className="bg-stone-100 font-bold text-stone-800">
+                        <tr>
+                          <th className="w-8 border border-stone-400 px-1.5 py-1 text-center">#</th>
+                          <th className="border border-stone-400 px-1.5 py-1"><InterfaceText source="Pig ID Tag" /></th>
+                          {activePrintColumns.map(item => (
+                            <th key={item.field.id} className="border border-stone-400 px-1.5 py-1">{registryFieldLabel(item.field)}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {page.rows.length === 0 ? (
+                          <tr>
+                            <td colSpan={activePrintColumns.length + 2} className="border border-stone-400 p-6 text-center text-stone-600">
+                              No records match the selected print options.
+                            </td>
+                          </tr>
+                        ) : page.rows.map((s, idx) => (
+                          <tr key={s.id}>
+                            <td className="border border-stone-400 px-1.5 py-1 text-center font-mono text-stone-600">{page.firstRowNumber + idx}</td>
+                            <td className="border border-stone-400 px-1.5 py-1 font-mono font-bold text-emerald-950">{s.computedPigId}</td>
+                            {activePrintColumns.map(item => (
+                              <td key={item.field.id} className="break-words border border-stone-400 px-1.5 py-1">
+                                {formatFieldValue(getFieldValue(s, item.field), item.field)}
+                              </td>
+                            ))}
+                          </tr>
                         ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                      </tbody>
+                    </table>
 
-              {/* Signatories Footer */}
-              <div className="pt-8 grid grid-cols-2 gap-8 text-center">
-                <div>
-                  <p className="text-stone-500 mb-8">Prepared & Inspected by:</p>
-                  <p className="font-bold border-t border-stone-400 pt-1 text-stone-900 uppercase">
-                    {currentUser?.name || translateInterfaceText("Authorized DA Inspector")}
-                  </p>
-                  <p className="text-[10px] text-stone-500">Barangay Agricultural Focal Officer</p>
-                </div>
-                <div>
-                  <p className="text-stone-500 mb-8">Attested & Approved by:</p>
-                  <p className="font-bold border-t border-stone-400 pt-1 text-stone-900 uppercase">
-                    ENGR. ARNEL M. VASQUEZ
-                  </p>
-                  <p className="text-[10px] text-stone-500">
-                    Municipal Agricultural Officer (MAO) - Hinunangan
-                  </p>
-                </div>
-              </div>
+                    {isLast && (
+                      <div className="mt-8 grid grid-cols-2 gap-10 text-center">
+                        <div>
+                          <p className="mb-8 text-stone-600">Prepared &amp; Inspected by:</p>
+                          <p className="border-t border-stone-500 pt-1 font-bold uppercase text-stone-900">{currentUser?.name || translateInterfaceText("Authorized DA Inspector")}</p>
+                          <p className="text-[10px] text-stone-600">Barangay Agricultural Focal Officer</p>
+                        </div>
+                        <div>
+                          <p className="mb-8 text-stone-600">Attested &amp; Approved by:</p>
+                          <p className="border-t border-stone-500 pt-1 font-bold uppercase text-stone-900">ENGR. ARNEL M. VASQUEZ</p>
+                          <p className="text-[10px] text-stone-600">Municipal Agricultural Officer (MAO) - Hinunangan</p>
+                        </div>
+                      </div>
+                    )}
+
+                    <footer className="mt-auto flex justify-between border-t border-stone-200 pt-2 text-[9px] text-stone-500">
+                      <span>DA Hinunangan Swine Registry{page.group ? ` • ${page.group}` : ''}</span>
+                      <span>Page {pageIndex + 1} of {reportPages.length}{page.group && page.groupPages > 1 ? ` (${page.group}: ${page.groupPage} of ${page.groupPages})` : ''}</span>
+                    </footer>
+                  </section>
+                );
+              })}
             </div>
           </div>
         </div>
       )}
+
+      <PrintLogoManager isOpen={showLogoManager} onClose={() => setShowLogoManager(false)} canEdit={currentRole === 'admin' || currentRole === 'super_admin'} />
 
       {/* ===================== SELECT COLUMNS TO PRINT MODAL ===================== */}
       {showPrintSelectModal && (

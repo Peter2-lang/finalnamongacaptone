@@ -244,8 +244,26 @@ body {
 
 @media print {
   /* Hide standard page elements */
-  nav, header, aside, .no-print, button, footer, .sidebar-container, .navbar-container, .floating-actions {
+  /* App chrome is hidden; headers/footers that belong to a printed document stay visible. */
+  nav, header:not([data-print-document] *), aside, .no-print, button, footer:not([data-print-document] *), .sidebar-container, .navbar-container, .floating-actions {
     display: none !important;
+  }
+
+  /* Windows (modals) that contain the printed document: no clipping, no fixed position. */
+  body[data-print-target] [data-print-ancestor] {
+    position: static !important;
+    inset: auto !important;
+    transform: none !important;
+    height: auto !important;
+    max-height: none !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: none !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    backdrop-filter: none !important;
   }
 
   /* Reset body and container margins */
@@ -294,12 +312,6 @@ body {
   @page certificate-folio-portrait { size: 8.5in 13in; margin: 0; }
   @page certificate-folio-landscape { size: 13in 8.5in; margin: 0; }
 
-  .certificate-page-a4-portrait { page: certificate-a4-portrait; }
-  .certificate-page-a4-landscape { page: certificate-a4-landscape; }
-  .certificate-page-letter-portrait { page: certificate-letter-portrait; }
-  .certificate-page-letter-landscape { page: certificate-letter-landscape; }
-  .certificate-page-folio-portrait { page: certificate-folio-portrait; }
-  .certificate-page-folio-landscape { page: certificate-folio-landscape; }
 
   @page swine-record {
     size: letter portrait;
@@ -355,6 +367,12 @@ body {
     visibility: hidden !important;
   }
 
+  /* Hidden page content must not take up space, or short documents print extra blank pages.
+     printDocument() marks the containers of the printed document with data-print-ancestor. */
+  body[data-print-target] #root *:not([data-print-ancestor]):not([data-print-document]):not([data-print-document] *) {
+    display: none !important;
+  }
+
   body[data-print-target] .app-shell {
     position: static !important;
     display: block !important;
@@ -406,31 +424,47 @@ body {
   }
 
   body[data-print-target="certificate"] [data-print-document="certificate"] {
-    page: certificate;
   }
 
   body[data-print-target="certificate-template-preview"] [data-print-document="certificate-template-preview"] {
-    page: certificate-template-preview;
   }
 
   body[data-print-target="swine-record"] [data-print-document="swine-record"] {
-    page: swine-record;
   }
 
   body[data-print-target="registry-report"] [data-print-document="registry-report"] {
-    page: registry-report;
+    background: #ffffff !important;
+    padding: 0 !important;
   }
 
+  /* Records report: each sheet is one printed page (legal landscape, 8 mm margins). */
+  [data-print-document="registry-report"] > * + * { margin-top: 0 !important; }
+  [data-print-document="registry-report"] .report-sheet {
+    box-shadow: none !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    min-height: calc(8.5in - 16mm - 2px);
+    break-after: page;
+    page-break-after: always;
+  }
+  [data-print-document="registry-report"] .report-sheet:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+  /* Printing from inside the certificate editor pop-up: the overlay steps aside. */
+  .certificate-editor-dialog { position: static !important; inset: auto !important; padding: 0 !important; background: none !important; backdrop-filter: none !important; }
+  .certificate-editor-dialog > div { height: auto !important; max-width: none !important; }
+  [data-print-document] thead { display: table-header-group; }
+  [data-print-document] tr { break-inside: avoid; page-break-inside: avoid; }
+
   body[data-print-target="official-report"] [data-print-document="official-report"] {
-    page: official-report;
   }
 
   body[data-print-target="masterlist"] [data-print-document="masterlist"] {
-    page: masterlist;
   }
 
   body[data-print-target="biosecurity-report"] [data-print-document="biosecurity-report"] {
-    page: biosecurity-report;
   }
 
   body[data-print-target="issued-archive"] [data-print-document="issued-archive"],
@@ -439,19 +473,15 @@ body {
   }
 
   body[data-print-target="transmittal"] [data-print-document="transmittal"] {
-    page: transmittal;
   }
 
   body[data-print-target="legal-document"] [data-print-document="legal-document"] {
-    page: legal-document;
   }
 
   body[data-print-target="legal-source"] [data-print-document="legal-source"] {
-    page: legal-source;
   }
 
   body[data-print-target="biosecurity-certificate"] [data-print-document="biosecurity-certificate"] {
-    page: biosecurity-certificate;
   }
 
   /* Dashboard summary: all five headline figures on one row, tighter spacing. */
@@ -464,7 +494,6 @@ body {
   body[data-print-target="activity-log"] [data-print-document="activity-log"] { display: block !important; }
 
   body[data-print-target="takeoff-record"] [data-print-document="takeoff-record"] {
-    page: takeoff-record;
   }
 
   body[data-print-target] [data-print-document] {
@@ -557,10 +586,11 @@ body {
   .workspace-shell main :where(button) { transition: background-color 150ms, box-shadow 150ms, transform 150ms; }
   .workspace-shell main :where(button):disabled { cursor: not-allowed; opacity: .55; }
   .workspace-shell main :where(table) { font-variant-numeric: tabular-nums; }
-  .workspace-shell main :where(thead) { background: #eef2e9; }
-  .workspace-shell main :where(th) { padding-top: 15px; padding-bottom: 15px; letter-spacing: .055em; font-weight: 650; }
-  .workspace-shell main :where(td) { padding-top: 15px; padding-bottom: 15px; border-color: #e7ebe2; }
-  .workspace-shell main :where(tbody tr):hover { background-color: #f6f8f2; }
+  /* Screen table styling only: printed documents keep their own compact spacing. */
+  .workspace-shell main :where(thead:not([data-print-document] *)) { background: #eef2e9; }
+  .workspace-shell main :where(th:not([data-print-document] *)) { padding-top: 15px; padding-bottom: 15px; letter-spacing: .055em; font-weight: 650; }
+  .workspace-shell main :where(td:not([data-print-document] *)) { padding-top: 15px; padding-bottom: 15px; border-color: #e7ebe2; }
+  .workspace-shell main :where(tbody tr:not([data-print-document] *)):hover { background-color: #f6f8f2; }
   .dashboard-heading { padding: 12px 0 25px; border-bottom: 1px solid #d8e0d2; }
   .dashboard-heading h2 { max-width: 650px; font-size: clamp(1.6rem, 2.4vw, 2.25rem); line-height: 1.18; margin-top: 16px; }
   .dashboard-heading p { max-width: 590px; margin-top: 12px; font-size: 13px; }
@@ -629,7 +659,7 @@ body {
   .workspace-shell main :where(input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="number"], input[type="date"], input[type="tel"], input[type="search"], select, textarea) { min-height: 44px; border-radius: 10px; accent-color: #286044; }
   .workspace-shell main :where(input, select, textarea):disabled { background-color: #f0f3ee; cursor: not-allowed; }
   .workspace-shell main :where(input, textarea)::placeholder { color: #76847b; opacity: 1; }
-  .workspace-shell main :where(thead) { background-color: #f0f4f0; }
+  .workspace-shell main :where(thead:not([data-print-document] *)) { background-color: #f0f4f0; }
   .workspace-shell main :where(td) { font-variant-numeric: tabular-nums; }
   .workspace-shell main :where(tbody tr) { transition: background-color 120ms; }
   .workspace-shell main :where(button.bg-emerald-800, button.bg-emerald-700) { min-height: 42px; box-shadow: 0 3px 8px #173c2d14; }
