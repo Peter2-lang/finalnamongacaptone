@@ -100,3 +100,37 @@ export async function mutateLegalDocument(
     throw error;
   } finally { client.release(); }
 }
+
+/**
+ * Adds the legal documents transcribed from signed scans that ship with the app to the database,
+ * once. A document is skipped if it is already stored or ever was (any audit-log entry), so a
+ * document an administrator edits or deletes later is never overwritten or brought back.
+ */
+export async function insertBundledLegalDocuments(pool: Pool, documents: ASFRegulatoryDocument[]): Promise<string[]> {
+  const inserted: string[] = [];
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // One server instance at a time.
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('bundled-legal-documents'))");
+    for (const document of documents) {
+      if (!BUNDLED_LEGAL_SOURCE_IDS.has(document.id) || !isLegalDocument(document)) continue;
+      const seen = await client.query(
+        'SELECT 1 FROM legal_documents WHERE id = $1 UNION ALL SELECT 1 FROM legal_document_audit_logs WHERE document_id = $1 LIMIT 1',
+        [document.id],
+      );
+      if (seen.rows.length) continue;
+      await client.query('INSERT INTO legal_documents (id, document) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING', [document.id, JSON.stringify({ ...document, auditLogs: [] })]);
+      await client.query(`INSERT INTO legal_document_audit_logs
+        (id, document_id, document_title, action, actor_id, actor_name, actor_role, details)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [randomUUID(), document.id, document.title, 'create', 'system-import', 'Hinunangan Swine Registry (source import)', 'system', 'create legal document — transcribed from the signed scan bundled with the application']);
+      inserted.push(document.id);
+    }
+    await client.query('COMMIT');
+    return inserted;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally { client.release(); }
+}
