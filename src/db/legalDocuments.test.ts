@@ -75,7 +75,8 @@ test('legal document validation rejects malformed input', () => {
 });
 
 test('verification requires an uploaded current source and explicit completeness status', () => {
-  const document = ALL_ASF_REGULATIONS[0];
+  // A document without a source shipped with the app (the draft checkpoint Executive Order).
+  const document = ALL_ASF_REGULATIONS.find(item => item.id === 'eo-hinunangan-asf-checkpoints-2025')!;
   assert.equal(hasVerifiableSourceAttachment(document), false);
   assert.equal(hasVerifiableSourceAttachment({
     ...document,

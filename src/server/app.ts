@@ -16,7 +16,7 @@ import { CLOUD_ITEM_KEYS, mutateModuleItem, visibleModuleItems } from './moduleI
 import { assertImmutableSwineIdentity, validateSwineMutation } from './swineMutationValidation.ts';
 import { resolveSwineReadFilters, agentMayReadSwine } from './swineReadScope.ts';
 import { canArchiveSwineRecord, canPermanentlyDeleteSwineRecord } from './swineArchivePermissions.ts';
-import { hasVerifiableSourceAttachment, isLegalDocument, mutateLegalDocument } from '../db/legalDocuments.ts';
+import { hasBundledSourceAttachment, hasVerifiableSourceAttachment, isLegalDocument, mutateLegalDocument } from '../db/legalDocuments.ts';
 import express from 'express';
 import { getDatabaseDiagnostic, getDatabaseRootCauseMessage } from '../db/diagnostics.ts';
 import { getDatabaseConnectionInfo, getDatabasePoolConfig } from '../db/poolConfig.ts';
@@ -3605,6 +3605,9 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
         res.status(400).json({ success: false, error: 'A verified legal document requires a current uploaded source and an explicit complete or excerpt classification.' });
         return;
       }
+    }
+    // Sources bundled with the application are already present; uploaded sources must exist in private storage.
+    if (operation !== 'delete' && req.body.status === 'verified' && !hasBundledSourceAttachment(req.body)) {
       if (!supabaseAdminClient) {
         res.status(503).json({ success: false, error: 'Supabase Storage is unavailable; the legal source could not be verified.' });
         return;

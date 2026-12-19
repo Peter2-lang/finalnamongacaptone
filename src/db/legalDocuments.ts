@@ -21,8 +21,21 @@ export function isLegalDocument(value: unknown): value is ASFRegulatoryDocument 
     printedImportIssues(document as Parameters<typeof printedImportIssues>[0]).length === 0;
 }
 
+/**
+ * Signed source scans that ship with the application (public/legal-sources/<id>/), reviewed with the
+ * code. Only these document ids may use a bundled source instead of an uploaded one.
+ */
+export const BUNDLED_LEGAL_SOURCE_IDS = new Set(['mo-hinunangan-2025-59', 'res-hinunangan-376-2026', 'po-southern-leyte-2023-144']);
+
+export function hasBundledSourceAttachment(document: ASFRegulatoryDocument): boolean {
+  if (!BUNDLED_LEGAL_SOURCE_IDS.has(document.id)) return false;
+  const attachment = document.sourceDocuments?.find(item => item.isCurrent === true);
+  return Boolean(attachment && !attachment.storagePath && attachment.url === `/legal-sources/${document.id}/original-scan.pdf`);
+}
+
 export function hasVerifiableSourceAttachment(document: ASFRegulatoryDocument): boolean {
   if (document.sourceCompleteness !== 'complete' && document.sourceCompleteness !== 'excerpt') return false;
+  if (hasBundledSourceAttachment(document)) return true;
   const attachment = document.sourceDocuments?.find(item => item.isCurrent === true);
   return Boolean(
     attachment?.storagePath &&

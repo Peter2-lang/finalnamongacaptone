@@ -76,10 +76,15 @@ export const LegalDocumentOriginalViewerModal: React.FC<LegalDocumentOriginalVie
 
   const firstPage = document.importProvenance?.pages[0]?.pageNumber || 1;
   const pageText = document.importProvenance?.pages.find(page => page.pageNumber === currentPage)?.text;
-  const totalPages = document.importProvenance?.pages.at(-1)?.pageNumber || document.articles?.reduce(
-    (max, a) => Math.max(max, ...a.sections.map(s => Number(s.scannedPageRef) || 1)),
-    1
-  ) || 1;
+  const scannedPageImages = attachment?.pageImageUrls || [];
+  const scannedPageImage = scannedPageImages[currentPage - 1];
+  const totalPages = Math.max(
+    scannedPageImages.length,
+    document.importProvenance?.pages.at(-1)?.pageNumber || document.articles?.reduce(
+      (max, a) => Math.max(max, ...a.sections.map(s => Number(s.scannedPageRef) || 1)),
+      1
+    ) || 1,
+  );
 
   // Sections on the current page
   const pageSections = document.articles?.flatMap(art =>
@@ -249,8 +254,15 @@ export const LegalDocumentOriginalViewerModal: React.FC<LegalDocumentOriginalVie
                     {document.status === 'verified' ? 'Verified Source Attachment' : 'Source Not Verified'}
                   </span>
                 </div>
-                <div className="flex-1 overflow-y-auto p-6 flex items-center justify-center bg-slate-900/5">
-                  {pageImages.length ? <div>{pageImages.map((url, i) => <img key={i} src={url} alt={`Original page ${currentPage}, image ${i + 1}`} className="w-full" />)}</div> : attachmentUrl && /^image\/(jpeg|png|webp)$/i.test(attachment?.fileType || '') ? (
+                <div className="flex-1 overflow-auto p-6 flex items-start justify-center bg-slate-900/5">
+                  {scannedPageImage ? (
+                    <img
+                      src={scannedPageImage}
+                      alt={`Scanned page ${currentPage} of ${totalPages} — ${document.officialNumber}`}
+                      style={{ width: `${zoomLevel}%` }}
+                      className="max-w-none self-start rounded border border-slate-300 shadow-md"
+                    />
+                  ) : pageImages.length ? <div>{pageImages.map((url, i) => <img key={i} src={url} alt={`Original page ${currentPage}, image ${i + 1}`} className="w-full" />)}</div> : attachmentUrl && /^image\/(jpeg|png|webp)$/i.test(attachment?.fileType || '') ? (
                     <img
                       src={attachmentUrl}
                       alt="Scanned original page"
