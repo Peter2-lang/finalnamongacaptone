@@ -34,7 +34,7 @@ import {
   Download,
 } from 'lucide-react';
 import { Barangay, LandingPageConfig, SwineRecord, UserAccount, UserRole, ASFRegulatoryDocument } from '../../types';
-import { LandingCmsConfig, VideoMediaItem } from '../../types/landingCms';
+import { BackgroundPhotoConfig, LandingCmsConfig, VideoMediaItem } from '../../types/landingCms';
 import { landingCmsService, DEFAULT_LEGAL_DOCUMENTS_CONFIG } from '../../services/landingCmsService';
 import { storageService } from '../../services/storageService';
 import { OfficialSealBadge } from '../common/OfficialSeals';
@@ -87,6 +87,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   }, []);
 
   const cmsConfig = overrideCmsConfig || publishedConfig;
+  const [viewportWidth, setViewportWidth] = useState(() => (typeof window === 'undefined' ? 1280 : window.innerWidth));
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   const [selectedVideo, setSelectedVideo] = useState<VideoMediaItem | null>(null);
 
   // Interactive 15 Barangays & Biosecurity Directory State
@@ -182,7 +188,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const search = barangaySearch.trim().toLowerCase();
   displayedBarangays = displayedBarangays.filter((b: any) => (!search || `${b.name} ${b.code}`.toLowerCase().includes(search)) && (barangayRiskFilter === 'all' || b.riskLevel === barangayRiskFilter));
 
-  const bg = cmsConfig.interfaceBackground || {
+  const bg: BackgroundPhotoConfig = cmsConfig.interfaceBackground || {
     enabled: true,
     imageUrl: 'https://images.unsplash.com/photo-1516467508483-a7212febe31a?auto=format&fit=crop&w=2000&q=80',
     overlayOpacity: 35,
@@ -193,9 +199,21 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     fit: 'cover',
     fixed: true,
     repeat: 'no-repeat',
+    scale: 100,
+    useSameForAllDevices: true,
   };
 
-  const hasBackground = Boolean(bg.imageUrl && bg.enabled !== false);
+  // Tablet/phone photos apply when "same photo for all devices" is off (the CMS preview frame
+  // has the device's width, so it picks the same photo a real device would).
+  const backgroundImageUrl = (() => {
+    if (bg.useSameForAllDevices === false) {
+      if (viewportWidth < 768 && bg.mobileImageUrl) return bg.mobileImageUrl;
+      if (viewportWidth < 1024 && bg.tabletImageUrl) return bg.tabletImageUrl;
+    }
+    return bg.imageUrl;
+  })();
+  const backgroundScale = Math.min(3, Math.max(0.5, (bg.scale ?? 100) / 100));
+  const hasBackground = Boolean(backgroundImageUrl && bg.enabled !== false);
   const blurPx = bg.blur ?? (bg as any).blurLevel ?? 0;
   const brightnessVal = (bg.brightness ?? 100) / 100;
 
@@ -214,7 +232,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   return (
     <div
-      className={`landing-redesign relative ${isEmbeddedPreview ? 'w-full' : 'min-h-screen'} text-stone-900 selection:bg-emerald-500 selection:text-white`}
+      data-has-background={hasBackground ? 'true' : 'false'}
+      className={`landing-redesign relative overflow-x-clip ${isEmbeddedPreview ? 'w-full overflow-hidden' : 'min-h-screen'} text-stone-900 selection:bg-emerald-500 selection:text-white`}
       style={{
         fontFamily: theme.bodyFont || 'system-ui',
         backgroundColor: theme.backgroundColor || '#ffffff',
@@ -226,8 +245,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <div
           className={`${isEmbeddedPreview ? 'absolute' : 'fixed'} inset-0 pointer-events-none z-0 ${bg.fixed !== false && !isEmbeddedPreview ? 'attachment-fixed' : ''}`}
           style={{
-            backgroundImage: `url(${bg.imageUrl})`,
+            backgroundImage: `url(${JSON.stringify(backgroundImageUrl)})`,
             backgroundSize: bg.fit || 'cover',
+            transform: backgroundScale !== 1 ? `scale(${backgroundScale})` : undefined,
             backgroundPosition: bg.position || 'center',
             backgroundRepeat: bg.repeat || 'no-repeat',
             filter: `brightness(${brightnessVal}) blur(${blurPx}px)`,

@@ -1,5 +1,5 @@
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   ChevronDown,
   Globe,
@@ -143,14 +143,75 @@ export const ManageLandingPage: React.FC<ManageLandingPageProps> = ({
   // Check if draft has unsaved differences compared to published
   const hasUnsavedChanges = JSON.stringify(config) !== JSON.stringify(publishedConfig);
 
-  // Auto-save draft on changes
+  // Load the saved draft and the published version from the server when the CMS opens, so edits
+  // start from what is really stored (never from built-in defaults).
+  const [isLoaded, setIsLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const editVersionRef = useRef(0);
+  useEffect(() => {
+    let cancelled = false;
+    const startVersion = editVersionRef.current;
+    Promise.all([landingCmsService.loadDraftConfig(), landingCmsService.loadPublishedConfig()])
+      .then(([draft, published]) => {
+        if (cancelled) return;
+        setPublishedConfig(published);
+        // Keep anything typed while loading.
+        if (editVersionRef.current === startVersion) setConfig(draft);
+        setIsLoaded(true);
+      })
+      .catch(err => {
+        if (cancelled) return;
+        console.error('Landing CMS load failed:', err);
+        setLoadError(err instanceof Error ? err.message : 'Unable to load the saved landing page settings.');
+        setIsLoaded(true);
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  // Changes show in the live preview at once; the draft is saved to the server shortly after the
+  // last change (not on every slider tick).
+  const [saveState, setSaveState] = useState<'idle' | 'pending' | 'saving' | 'saved' | 'error'>('idle');
+  const autoSaveTimerRef = useRef<number | null>(null);
+  const latestConfigRef = useRef(config);
+  latestConfigRef.current = config;
+
+  const persistDraft = useCallback(async (): Promise<LandingCmsConfig | null> => {
+    if (autoSaveTimerRef.current !== null) {
+      window.clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
+    const version = editVersionRef.current;
+    setSaveState('saving');
+    try {
+      const saved = await landingCmsService.saveDraft(latestConfigRef.current);
+      // Uploaded photos come back as storage links; adopt them unless the user kept editing.
+      if (editVersionRef.current === version) setConfig(saved);
+      setSaveState(editVersionRef.current === version ? 'saved' : 'pending');
+      return saved;
+    } catch (err) {
+      console.error('Draft auto-save failed:', err);
+      setSaveState('error');
+      throw err;
+    }
+  }, []);
+
+  useEffect(() => () => {
+    if (autoSaveTimerRef.current !== null) window.clearTimeout(autoSaveTimerRef.current);
+  }, []);
+
   const updateConfig = (updates: Partial<LandingCmsConfig>) => {
-    setConfig(prev => {
-      const next = { ...prev, ...updates };
-      landingCmsService.saveDraft(next);
-      return next;
-    });
+    editVersionRef.current += 1;
+    setConfig(prev => ({ ...prev, ...updates }));
+    setSaveState('pending');
+    if (autoSaveTimerRef.current !== null) window.clearTimeout(autoSaveTimerRef.current);
+    autoSaveTimerRef.current = window.setTimeout(() => {
+      autoSaveTimerRef.current = null;
+      if (!isLoadedRef.current) return;
+      persistDraft().catch(() => { /* status shows the error */ });
+    }, 900);
   };
+  const isLoadedRef = useRef(false);
+  isLoadedRef.current = isLoaded;
 
   const showToast = (text: string, type: 'success' | 'info' = 'success') => {
     setToastMessage({ text, type });
@@ -158,10 +219,10 @@ export const ManageLandingPage: React.FC<ManageLandingPageProps> = ({
   };
 
   const handleSaveDraft = async () => {
+    if (!isLoaded) { showToast('Still loading the saved settings — try again in a moment.', 'info'); return; }
     try {
-      const saved = await landingCmsService.saveDraft(config);
-      setConfig(saved);
-      showToast('Draft changes saved to the production configuration.', 'info');
+      await persistDraft();
+      showToast('Draft saved. Publish to make it public.', 'info');
     } catch (err) {
       console.error('Draft save failed:', err);
       showToast(err instanceof Error ? err.message : 'Unable to save landing page draft.', 'info');
@@ -169,8 +230,14 @@ export const ManageLandingPage: React.FC<ManageLandingPageProps> = ({
   };
 
   const handlePublish = async () => {
+    if (!isLoaded) { showToast('Still loading the saved settings — try again in a moment.', 'info'); return; }
     try {
-      const published = await landingCmsService.publish(config);
+      if (autoSaveTimerRef.current !== null) {
+        window.clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+      const published = await landingCmsService.publish(latestConfigRef.current);
+      setSaveState('saved');
       setPublishedConfig(published);
       setConfig(published);
       showToast('Website published live successfully! Changes are now public.', 'success');
@@ -331,9 +398,14 @@ export const ManageLandingPage: React.FC<ManageLandingPageProps> = ({
             {/* Left CMS Configuration Controls: 17 Tabs */}
             <div
               className={`space-y-4 ${
-                viewMode === 'split' ? 'xl:col-span-6 2xl:col-span-6 min-w-0' : 'w-full'
+                viewMode === 'split' ? 'xl:col-span-7 min-w-0' : 'w-full'
               }`}
             >
+              {loadError && (
+                <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-800">
+                  {loadError} Changes are shown in the preview but may not save until the connection returns.
+                </div>
+              )}
               {/* Section picker (dropdown) */}
               <div className="bg-white p-3 rounded-2xl border border-slate-200/90 shadow-2xs">
                 <label className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
@@ -369,11 +441,11 @@ export const ManageLandingPage: React.FC<ManageLandingPageProps> = ({
                         className: 'w-4 h-4 text-emerald-700',
                       })}
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <span className="text-xs font-black text-slate-900 block truncate">
                         {CMS_NAV_TABS.find(t => t.id === activeTab)?.label}
                       </span>
-                      <span className="text-[10px] text-slate-400 font-medium"><InterfaceText source="Section" />{CMS_NAV_TABS.findIndex(t => t.id === activeTab) + 1}{" "}<InterfaceText source="of" />{" "}{CMS_NAV_TABS.length}
+                      <span className="text-[10px] text-slate-400 font-medium"><InterfaceText source="Section" />{" "}{CMS_NAV_TABS.findIndex(t => t.id === activeTab) + 1}{" "}<InterfaceText source="of" />{" "}{CMS_NAV_TABS.length}
                       </span>
                     </div>
                   </div>
@@ -407,6 +479,15 @@ export const ManageLandingPage: React.FC<ManageLandingPageProps> = ({
                       </button>
                     </div>
 
+                    <span
+                      role="status"
+                      data-testid="cms-save-state"
+                      className={`hidden sm:inline text-[10px] font-bold uppercase tracking-wider ${
+                        saveState === 'error' ? 'text-rose-700' : saveState === 'saved' ? 'text-emerald-700' : 'text-slate-400'
+                      }`}
+                    >
+                      {!isLoaded ? 'Loading…' : saveState === 'pending' ? 'Unsaved' : saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Draft saved' : saveState === 'error' ? 'Save failed' : ''}
+                    </span>
                     <button
                       type="button"
                       onClick={handleSaveDraft}
@@ -536,7 +617,7 @@ export const ManageLandingPage: React.FC<ManageLandingPageProps> = ({
 
             {/* Right Live Preview (Split View) */}
             {viewMode === 'split' && (
-              <div className="xl:col-span-6 2xl:col-span-6 min-w-0 sticky top-2 z-10 space-y-2">
+              <div className="xl:col-span-5 min-w-0 xl:sticky xl:top-2 z-10 space-y-2">
                 <div className="bg-white p-3 px-4 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-3 min-w-0">
                     {/* Simulated Browser Traffic Light Controls */}
@@ -606,7 +687,7 @@ export const ManageLandingPage: React.FC<ManageLandingPageProps> = ({
                   </div>
                 </div>
 
-                <div className="max-h-[calc(100vh-140px)] overflow-y-auto pr-1 pb-10 rounded-2xl border border-slate-200/90 bg-slate-100/60 shadow-inner">
+                <div className="max-h-[calc(100vh-140px)] overflow-y-auto overflow-x-hidden p-2 rounded-2xl border border-slate-200/90 bg-slate-100/60 shadow-inner">
                   <LiveLandingPreview config={config} deviceMode={deviceMode} />
                 </div>
               </div>

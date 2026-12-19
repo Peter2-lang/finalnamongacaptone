@@ -28,6 +28,7 @@ export const BackgroundPhotoTab: React.FC<BackgroundPhotoTabProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isUrlInputOpen, setIsUrlInputOpen] = useState(false);
   const [urlDraft, setUrlDraft] = useState('');
+  const [urlError, setUrlError] = useState<string | null>(null);
 
   const bg = config.interfaceBackground || {
     imageUrl: 'https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=1920&q=80',
@@ -51,7 +52,7 @@ export const BackgroundPhotoTab: React.FC<BackgroundPhotoTabProps> = ({
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
-        updateBg({ imageUrl: reader.result });
+        updateBg({ imageUrl: reader.result, enabled: true });
       }
     };
     reader.readAsDataURL(file);
@@ -66,7 +67,16 @@ export const BackgroundPhotoTab: React.FC<BackgroundPhotoTabProps> = ({
             <ImageIcon className="w-4 h-4 text-emerald-700" />
             <h3 className="font-bold text-stone-900 text-sm"><InterfaceText source="Interface Background Photo" /></h3>
           </div>
-          <span className="text-[11px] text-stone-400">Controls overall website backdrop</span>
+          <label className="flex items-center gap-2 text-[11px] font-bold text-stone-700 cursor-pointer">
+            <input
+              type="checkbox"
+              aria-label="Show background on website"
+              checked={bg.enabled !== false}
+              onChange={e => updateBg({ enabled: e.target.checked })}
+              className="h-4 w-4 accent-emerald-700"
+            />
+            Show on website
+          </label>
         </div>
 
         {/* Live Visual Canvas Preview */}
@@ -124,7 +134,7 @@ export const BackgroundPhotoTab: React.FC<BackgroundPhotoTabProps> = ({
                 : 'bg-stone-100 hover:bg-stone-200 text-stone-800 border-stone-300'
             }`}
           >
-            <LinkIcon className="w-3.5 h-3.5 text-stone-600" /> URL
+            <LinkIcon className="w-3.5 h-3.5 text-stone-600" /> Paste URL
           </button>
 
           {onOpenMediaPicker && (
@@ -174,22 +184,28 @@ export const BackgroundPhotoTab: React.FC<BackgroundPhotoTabProps> = ({
             <label className="text-xs font-bold text-emerald-950 block">
               Enter Direct Image URL:
             </label>
-            <div className="flex items-center gap-2">
+            <form
+              className="flex flex-wrap items-center gap-2"
+              onSubmit={event => {
+                event.preventDefault();
+                const value = urlDraft.trim();
+                if (!/^https?:\/\/[^\s]+$/i.test(value)) { setUrlError('Paste a full image link that starts with https://'); return; }
+                updateBg({ imageUrl: value, enabled: true });
+                setUrlError(null);
+                setIsUrlInputOpen(false);
+              }}
+            >
               <input
                 type="url"
+                aria-label="Background image URL"
+                autoFocus
                 value={urlDraft}
-                onChange={e => setUrlDraft(e.target.value)}
+                onChange={e => { setUrlDraft(e.target.value); setUrlError(null); }}
                 placeholder="https://example.com/photo.jpg"
-                className="flex-1 px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs text-stone-800 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="min-w-0 flex-1 basis-56 px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs text-stone-800 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
               <button
-                type="button"
-                onClick={() => {
-                  if (urlDraft.trim()) {
-                    updateBg({ imageUrl: urlDraft.trim() });
-                    setIsUrlInputOpen(false);
-                  }
-                }}
+                type="submit"
                 className="py-1.5 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-xs cursor-pointer"
               ><InterfaceText source="Apply" /></button>
               <button
@@ -197,7 +213,8 @@ export const BackgroundPhotoTab: React.FC<BackgroundPhotoTabProps> = ({
                 onClick={() => setIsUrlInputOpen(false)}
                 className="py-1.5 px-2.5 rounded-lg border border-stone-300 bg-white text-stone-700 text-xs cursor-pointer hover:bg-stone-50"
               ><InterfaceText source="Cancel" /></button>
-            </div>
+            </form>
+            {urlError && <p role="alert" className="text-[11px] font-semibold text-rose-700">{urlError}</p>}
           </div>
         )}
       </div>
