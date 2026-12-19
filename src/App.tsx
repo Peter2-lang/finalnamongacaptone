@@ -495,8 +495,13 @@ export default function App() {
 
   useEffect(() => {
     if (!currentUser) return;
-    setSwineList(storageService.getSwineRecords());
     let active = true;
+    setSwineList(storageService.getSwineRecords());
+    void storageService.hydrateSwineCache().then(() => {
+      if (!active) return;
+      const cached = storageService.getSwineRecords();
+      if (cached.length) setSwineList(previous => previous.length ? previous : cached);
+    });
     let realtime = false;
     let debounce: ReturnType<typeof setTimeout> | undefined;
     const refreshQueue = createCoalescedRefresh(async () => {
@@ -517,7 +522,8 @@ export default function App() {
     const refresh = () => refreshQueue.request();
     const schedule = () => {
       clearTimeout(debounce);
-      debounce = setTimeout(() => void refresh(), 250);
+      // Bursts of realtime events (imports, bulk edits) become one refresh.
+      debounce = setTimeout(() => void refresh(), 1200);
     };
     const visibility = () => { if (document.visibilityState === 'visible') schedule(); };
     const localChange = (event: Event) => {
@@ -556,8 +562,13 @@ export default function App() {
     };
     void ensureRealtime();
     // Poll even with Realtime: deletes, policy changes and missed events need reconciliation.
+    // With Realtime connected a slow reconciliation is enough; without it, poll every 30 s.
+    let lastPoll = Date.now();
     const poll = setInterval(() => {
-      if (document.visibilityState === 'visible') { void ensureRealtime(); void refresh(); }
+      if (document.visibilityState !== 'visible') return;
+      if (realtime && Date.now() - lastPoll < 120000) return;
+      lastPoll = Date.now();
+      void ensureRealtime(); void refresh();
     }, 30000);
     window.addEventListener('swine_records_updated', localChange);
     window.addEventListener('online', schedule);

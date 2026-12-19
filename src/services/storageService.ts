@@ -82,6 +82,56 @@ let currentAuthUser: UserAccount | null = null;
 let currentAuthToken: string | null = null;
 
 // Safe LocalStorage helpers
+const SWINE_SNAPSHOT_KEY = 'swine_registry_snapshot_v2';
+let swineMemory: { ownerKey: string; records: SwineRecord[]; signature: string } | null = null;
+let swinePersistTimer: ReturnType<typeof setTimeout> | undefined;
+
+function swineOwnerKey(owner: UserAccount | null): string | null {
+  return owner ? JSON.stringify([owner.authUserId || owner.id, owner.role, owner.assignedBarangay || owner.barangay_id || '']) : null;
+}
+
+function recordSignature(record: SwineRecord): string {
+  const r = record as SwineRecord & { updated_at?: string };
+  return `${r.id}|${r.updatedAt || r.updated_at || ''}|${r.isSynced === false ? 0 : 1}|${r.isArchived ? 1 : 0}|${r.status || ''}|${r.readyToSell ? 1 : 0}|${r.farmerName || ''}|${r.barangay || ''}`;
+}
+
+/** Cheap fingerprint of a snapshot: catches added, removed, edited, archived and pending records. */
+function swineSignature(records: SwineRecord[]): string {
+  let hash = 2166136261;
+  for (const record of records) {
+    const text = recordSignature(record);
+    for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+    hash = Math.imul(hash ^ 10, 16777619);
+  }
+  return `${records.length}:${(hash >>> 0).toString(36)}`;
+}
+
+function normalizeCachedContacts(stored: SwineRecord[]): SwineRecord[] {
+  // Convert stored legacy 09-prefixed contacts to the current canonical +63 representation.
+  return stored.map(record => {
+    if (record.farmerContact && typeof record.farmerContact === 'string') {
+      const digits = record.farmerContact.replace(/\D/g, '');
+      if (digits.length === 11 && digits.startsWith('09') && /^9\d{9}$/.test(digits.slice(1))) {
+        return { ...record, farmerContact: normalizePhilippinePhoneNumber(digits.slice(1)) };
+      }
+    }
+    return record;
+  });
+}
+
+/** Writes the snapshot to IndexedDB off the critical path (debounced) and drops the old localStorage copy. */
+function persistSwineSnapshot(): void {
+  try { localStorage.removeItem(STORAGE_KEYS.SWINE); localStorage.removeItem(`${STORAGE_KEYS.SWINE}:owner`); } catch { /* storage unavailable */ }
+  if (typeof window === 'undefined' || !(window as any).indexedDB) return;
+  clearTimeout(swinePersistTimer);
+  swinePersistTimer = setTimeout(() => {
+    const snapshot = swineMemory;
+    if (!snapshot) return;
+    indexedDbService.put('settings', { key: SWINE_SNAPSHOT_KEY, ownerKey: snapshot.ownerKey, records: snapshot.records }).catch(() => {});
+  }, 1500);
+}
+
+
 function getItem<T>(key: string, defaultValue: T): T {
   try {
     const item = localStorage.getItem(key);
@@ -110,7 +160,7 @@ function getSessionAuthorizationHeader(): Record<string, string> {
 export const storageService = {
   // Empty all records utility while keeping all text, accounts, and barangays
   emptyAllRecordsExceptText(): void {
-    setItem(STORAGE_KEYS.SWINE, []);
+    this.saveSwineRecords([]);
     setItem(STORAGE_KEYS.CERT_ISSUED, []);
     setItem(STORAGE_KEYS.TAKEOFF_RECORDS, []);
     setItem(STORAGE_KEYS.BIOSECURITY_AUDITS, []);
@@ -139,34 +189,45 @@ export const storageService = {
   },
 
   // Swine Records
+  // The registry snapshot (6,000+ records, ~8 MB) is far over the ~5 MB localStorage limit and
+  // serialising it blocked the page on every refresh. It lives in memory, persisted to IndexedDB.
   getSwineRecords(): SwineRecord[] {
-    const owner = this.getCurrentUser();
-    if (!owner || getItem<string | null>(`${STORAGE_KEYS.SWINE}:owner`, null) !== JSON.stringify([owner.authUserId || owner.id, owner.role, owner.assignedBarangay || owner.barangay_id || ''])) return [];
+    const ownerKey = swineOwnerKey(this.getCurrentUser());
+    if (!ownerKey) return [];
+    if (swineMemory) return swineMemory.ownerKey === ownerKey ? swineMemory.records.slice() : [];
+    // One-time migration from the old localStorage cache.
+    if (getItem<string | null>(`${STORAGE_KEYS.SWINE}:owner`, null) !== ownerKey) return [];
     const stored = getItem<SwineRecord[] | null>(STORAGE_KEYS.SWINE, null);
-    if (stored === null || stored.length === 0) {
-      return [];
-    }
-    // Convert stored legacy 09-prefixed contacts to the current canonical +63 representation.
-    let hasNormalized = false;
-    const normalized = stored.map(record => {
-      if (record.farmerContact && typeof record.farmerContact === 'string') {
-        const digits = record.farmerContact.replace(/\D/g, '');
-        if (digits.length === 11 && digits.startsWith('09') && /^9\d{9}$/.test(digits.slice(1))) {
-          hasNormalized = true;
-          return { ...record, farmerContact: normalizePhilippinePhoneNumber(digits.slice(1)) };
-        }
-      }
-      return record;
-    });
+    if (!stored || stored.length === 0) return [];
+    const normalized = normalizeCachedContacts(stored);
+    swineMemory = { ownerKey, records: normalized, signature: swineSignature(normalized) };
+    persistSwineSnapshot();
+    return normalized.slice();
+  },
 
-    if (hasNormalized) {
-      setItem(STORAGE_KEYS.SWINE, normalized);
-    }
-    return normalized;
+  /** Loads the saved registry snapshot from IndexedDB (call before reading the cache at startup). */
+  async hydrateSwineCache(): Promise<void> {
+    const ownerKey = swineOwnerKey(this.getCurrentUser());
+    if (!ownerKey || swineMemory?.ownerKey === ownerKey) return;
+    if (typeof window === 'undefined' || !(window as any).indexedDB) return;
+    try {
+      const saved = await indexedDbService.get<{ key: string; ownerKey: string; records: SwineRecord[] }>('settings', SWINE_SNAPSHOT_KEY);
+      if (saved?.ownerKey === ownerKey && Array.isArray(saved.records) && swineOwnerKey(this.getCurrentUser()) === ownerKey && swineMemory?.ownerKey !== ownerKey) {
+        const records = normalizeCachedContacts(saved.records);
+        swineMemory = { ownerKey, records, signature: swineSignature(records) };
+      }
+    } catch { /* the cloud refresh fills the cache */ }
+  },
+
+  /** True when these records differ from the cached snapshot (used to skip needless re-renders). */
+  swineRecordsChanged(records: SwineRecord[]): boolean {
+    const ownerKey = swineOwnerKey(this.getCurrentUser());
+    return !swineMemory || swineMemory.ownerKey !== ownerKey || swineMemory.signature !== swineSignature(records);
   },
 
   async fetchSwineRecords(params?: { barangay?: string; search?: string; status?: string; readyToSell?: boolean; isArchived?: boolean; page?: number; perPage?: number }, publish = true): Promise<{ records: SwineRecord[]; total: number }> {
     if (this.isEffectiveOffline()) {
+      await this.hydrateSwineCache();
       let records = this.getSwineRecords();
 
       if (params?.barangay && params.barangay !== 'all') {
@@ -273,9 +334,10 @@ export const storageService = {
       const records: SwineRecord[] = json.data.map((record:SwineRecord)=>({...record,isSynced:true}));
 
       // Cache only records that were successfully retrieved from the cloud.
+      const changed = publish && this.swineRecordsChanged(records);
       if (publish) this.saveSwineRecords(records);
 
-      if (publish && typeof window !== 'undefined') {
+      if (changed && typeof window !== 'undefined') {
         window.dispatchEvent(
           Object.assign(new CustomEvent('swine_records_updated', {
             detail: records,
@@ -333,20 +395,28 @@ export const storageService = {
     }
     if (requestOwner !== JSON.stringify(this.getCurrentUser())) throw new Error('Registry session changed during retrieval.');
     const records = Array.from(recordsById.values());
+    const changed = this.swineRecordsChanged(records);
     this.saveSwineRecords(records);
-    if (typeof window !== 'undefined') {
+    if (changed && typeof window !== 'undefined') {
       window.dispatchEvent(Object.assign(new CustomEvent('swine_records_updated', { detail: records }), { registrySnapshot: true }));
     }
     return { records, total: active.total + archived.total };
   },
 
   saveSwineRecords(records: SwineRecord[]): void {
-    const owner = this.getCurrentUser();
-    if (!owner) return;
-    setItem(`${STORAGE_KEYS.SWINE}:owner`, JSON.stringify([owner.authUserId || owner.id, owner.role, owner.assignedBarangay || owner.barangay_id || '']));
-    setItem(STORAGE_KEYS.SWINE, records);
+    const ownerKey = swineOwnerKey(this.getCurrentUser());
+    if (!ownerKey) return;
+    const signature = swineSignature(records);
+    const previous = swineMemory?.ownerKey === ownerKey ? swineMemory.records : [];
+    const unchanged = swineMemory?.ownerKey === ownerKey && swineMemory.signature === signature;
+    swineMemory = { ownerKey, records: records.slice(), signature };
+    if (unchanged) return;
+    persistSwineSnapshot();
     if (typeof window !== 'undefined') {
-      indexedDbService.putBatch('swineRecords', records).catch(() => {});
+      // Only records that changed go to the per-record offline store.
+      const before = new Map(previous.map(record => [record.id, recordSignature(record)]));
+      const changed = records.filter(record => before.get(record.id) !== recordSignature(record));
+      if (changed.length) indexedDbService.putBatch('swineRecords', changed).catch(() => {});
     }
   },
 
@@ -736,7 +806,7 @@ export const storageService = {
       if (typeof data === 'string') {
         data = JSON.parse(data);
       }
-      if (data.swine) setItem(STORAGE_KEYS.SWINE, data.swine);
+      if (Array.isArray(data.swine)) this.saveSwineRecords(data.swine);
       if (data.barangays) setItem(STORAGE_KEYS.BARANGAYS, data.barangays);
       if (data.accounts) setItem(STORAGE_KEYS.ACCOUNTS, data.accounts);
       if (data.messages) setItem(STORAGE_KEYS.MESSAGES, data.messages);
@@ -1887,7 +1957,7 @@ Prepared for regional trade accreditation and ASF Green Zone maintenance.`,
   importAllData(jsonString: string): boolean {
     try {
       const data = JSON.parse(jsonString);
-      if (data.swine) setItem(STORAGE_KEYS.SWINE, data.swine);
+      if (Array.isArray(data.swine)) this.saveSwineRecords(data.swine);
       if (data.barangays) setItem(STORAGE_KEYS.BARANGAYS, data.barangays);
       if (data.accounts) setItem(STORAGE_KEYS.ACCOUNTS, data.accounts);
       if (data.messages) setItem(STORAGE_KEYS.MESSAGES, data.messages);
@@ -1925,6 +1995,8 @@ Prepared for regional trade accreditation and ASF Green Zone maintenance.`,
     for (const key of personalKeys) {
       try { localStorage.removeItem(key); } catch { /* storage unavailable */ }
     }
+    swineMemory = null;
+    try { await indexedDbService.delete('settings', SWINE_SNAPSHOT_KEY); } catch { /* nothing cached */ }
     try {
       const pending = await indexedDbService.getPendingSyncQueue();
       if (pending.length === 0) {

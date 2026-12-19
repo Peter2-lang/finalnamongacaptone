@@ -362,7 +362,8 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
   const [editingTemplate, setEditingTemplate] = useState<CertificateTemplate | undefined>(undefined);
   const [latestSavedTemplate, setLatestSavedTemplate] = useState<CertificateTemplate | null>(null);
 
-  useCertificateTemplateSync(loadTemplates, Boolean(currentUser?.id));
+  // The open editor keeps the templates in sync itself; avoid a second subscription and poll.
+  useCertificateTemplateSync(loadTemplates, Boolean(currentUser?.id) && !isTemplateEditorOpen);
 
   // Template Search & Filters in Manager
   const [tplSearchQuery, setTplSearchQuery] = useState('');
@@ -452,7 +453,8 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
       if (active) setExportNotice(error instanceof Error ? error.message : 'Unable to load issued certificates from database.');
     });
     void refresh();
-    const intervalId = window.setInterval(() => { void refresh(); }, 15000);
+    // Issued certificates change rarely; refresh only while the page is on screen.
+    const intervalId = window.setInterval(() => { if (document.visibilityState === 'visible') void refresh(); }, 60000);
     return () => {
       active = false;
       window.clearInterval(intervalId);
