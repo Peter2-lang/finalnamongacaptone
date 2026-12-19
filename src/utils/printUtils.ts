@@ -34,9 +34,12 @@ const CERTIFICATE_PAPER: Record<string, Record<string, string>> = {
 const SAFE_SIZE = /^[A-Za-z0-9 .]+$/;
 
 /** Picks the paper for a print job: explicit size, the certificate's own paper, or the document default. */
-export function resolvePageSetup(target: string, explicitSize: string | undefined, documentClassNames: string[]): PageSetup | null {
+const SAFE_MARGIN = /^\d+(\.\d+)?(mm|in)$/;
+
+export function resolvePageSetup(target: string, explicitSize: string | undefined, documentClassNames: string[], explicitMargin?: string): PageSetup | null {
   const base = PRINT_PAGE_SETUP[target];
-  if (explicitSize && SAFE_SIZE.test(explicitSize)) return { size: explicitSize, margin: base?.margin ?? '10mm' };
+  const margin = explicitMargin && SAFE_MARGIN.test(explicitMargin) ? explicitMargin : base?.margin ?? '10mm';
+  if (explicitSize && SAFE_SIZE.test(explicitSize)) return { size: explicitSize, margin };
   if (target === 'certificate' || target === 'certificate-template-preview') {
     for (const name of documentClassNames) {
       const match = /^certificate-page-(a4|letter|legal|folio)-(portrait|landscape)$/.exec(name);
@@ -46,7 +49,7 @@ export function resolvePageSetup(target: string, explicitSize: string | undefine
   return base ?? null;
 }
 
-export function printDocument(target: string, pageSize?: string): void {
+export function printDocument(target: string, pageSize?: string, margin?: string): void {
   if (typeof window === 'undefined' || typeof window.print !== 'function') {
     throw new Error('Printing is not available in this browser.');
   }
@@ -87,7 +90,7 @@ export function printDocument(target: string, pageSize?: string): void {
   let pageStyle: HTMLStyleElement | null = null;
   const classNames = selected.flatMap(node => [node, ...Array.from(node.querySelectorAll<HTMLElement>('[class*="certificate-page-"]'))])
     .flatMap(node => Array.from(node.classList));
-  const setup = resolvePageSetup(target, pageSize, classNames);
+  const setup = resolvePageSetup(target, pageSize, classNames, margin);
   if (setup) {
     pageStyle = document.createElement('style');
     pageStyle.dataset.printPageSize = target;
