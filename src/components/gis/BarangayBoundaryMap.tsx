@@ -62,7 +62,7 @@ export const BarangayBoundaryMap: React.FC<BarangayBoundaryMapProps> = ({
   // Active Tool Mode
   const [toolMode, setToolMode] = useState<'boundary' | 'center' | 'ruler'>('boundary');
   const [confirmClearBoundary, setConfirmClearBoundary] = useState(false);
-  const [basemap, setBasemap] = useState<'street' | 'satellite' | 'topo'>('street');
+  const [basemap, setBasemap] = useState<'street' | 'satellite' | 'topo'>('satellite');
   const [showBuffer, setShowBuffer] = useState(true);
   const [rulerPoints, setRulerPoints] = useState<[number, number][]>([]);
 

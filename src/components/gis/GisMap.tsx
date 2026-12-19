@@ -187,7 +187,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
   const { settings: apiSettings } = useApiSettings();
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
-  const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const tileLayerRef = useRef<L.Layer | null>(null);
 
   // Dedicated Layer Groups
   const boundariesLayerGroupRef = useRef<L.LayerGroup | null>(null);
@@ -247,7 +247,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
 
   const preferenceOwner=`${currentUser?.id||'guest'}:${currentRole}:${currentUser?.assignedBarangay||''}`;
   // Map Controls State
-  const [mapMode, setMapMode] = usePagePreference(preferenceOwner,'gis','mapMode','street',choice(['street','satellite','terrain'] as const));
+  const [mapMode, setMapMode] = usePagePreference(preferenceOwner,'gis','mapMode','satellite',choice(['street','satellite','terrain'] as const));
   const [currentZoom, setCurrentZoom] = useState<number>(13);
 
   // Layer Visibility
@@ -305,6 +305,14 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
         attribution: 'Tiles &copy; Esri Topo &mdash; Hinunangan Terrain Topography',
       },
     },
+  };
+
+  // Satellite opens by default; place names and boundaries are drawn on top (like a "hybrid" view).
+  const buildBaseLayer = (mode: keyof typeof tileLayers): L.Layer => {
+    const config = tileLayers[mode];
+    const base = L.tileLayer(config.url, config.options);
+    if (mode !== 'satellite') return base;
+    return L.layerGroup([base, L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, pane: 'basemapLabels', opacity: 0.9 })]);
   };
 
   // Compute live metrics from single source of truth: Swine Records
@@ -485,9 +493,11 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
       zoomControl: false,
     });
 
-    const currentConfig = tileLayers.street;
-    const tile = L.tileLayer(currentConfig.url, currentConfig.options).addTo(map);
-    tileLayerRef.current = tile;
+    // Place-name labels over satellite imagery: above boundary shapes, below pins, never clickable.
+    const labelsPane = map.createPane('basemapLabels');
+    labelsPane.style.zIndex = '420';
+    labelsPane.style.pointerEvents = 'none';
+    tileLayerRef.current = buildBaseLayer(mapMode).addTo(map);
 
     // Create Layer Groups in visual stacking order
     heatmapLayerGroupRef.current = L.layerGroup().addTo(map);
@@ -607,8 +617,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
     if (tileLayerRef.current) {
       mapInstanceRef.current.removeLayer(tileLayerRef.current);
     }
-    const currentConfig = tileLayers[mapMode];
-    tileLayerRef.current = L.tileLayer(currentConfig.url, currentConfig.options).addTo(mapInstanceRef.current);
+    tileLayerRef.current = buildBaseLayer(mapMode).addTo(mapInstanceRef.current);
   }, [mapMode, apiSettings.tileServerUrl, apiSettings.satelliteTileUrl]);
 
   // Handle clicking a barangay polygon
