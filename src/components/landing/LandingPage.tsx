@@ -1467,7 +1467,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
       {/* Barangay Detail Modal */}
       {selectedBarangayDetail && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-start justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-xl w-full border border-stone-200 shadow-2xl overflow-hidden my-8 animate-in fade-in zoom-in-95 duration-150">
             {/* Modal Header */}
             <div className="p-6 bg-gradient-to-r from-emerald-900 to-teal-900 text-white flex items-start justify-between gap-4">
@@ -1589,7 +1589,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
       {/* Ordinance Statutory Detail Modal */}
       {selectedOrdinance && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-start justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-2xl w-full border border-stone-200 shadow-2xl overflow-hidden my-8 animate-in fade-in zoom-in-95 duration-150">
             {/* Header */}
             <div className="p-6 bg-gradient-to-r from-emerald-950 via-teal-950 to-stone-900 text-white flex items-start justify-between gap-4">

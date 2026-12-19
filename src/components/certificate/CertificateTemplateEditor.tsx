@@ -1000,7 +1000,7 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
   };
 
   return (
-    <div className="bg-white text-slate-900 rounded-2xl shadow-xl border border-stone-200 overflow-hidden">
+    <div className="flex h-full max-h-full flex-col bg-white text-slate-900 rounded-2xl shadow-xl border border-stone-200 overflow-hidden">
       {/* Toast Notification */}
       {saveNotice && (
         <div className="fixed top-4 right-4 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 border border-emerald-500/50 animate-in fade-in slide-in-from-top-2 duration-200">
@@ -1231,11 +1231,12 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
       </div>
 
       {/* Main 2-Column Workspace (Left: Sections, Right: Live Certificate Preview) */}
-      <div className="p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 bg-slate-100/70">
+      {/* Fills the pop-up: each column scrolls on its own, so the preview stays in view while editing. */}
+      <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)] gap-6 bg-slate-100/70 lg:overflow-hidden">
         {/* ========================================================================= */}
         {/* LEFT COLUMN: CUSTOMIZE TEMPLATE SECTIONS */}
         {/* ========================================================================= */}
-        <div className="lg:col-span-6 space-y-4">
+        <div className="lg:col-span-6 space-y-4 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
           {/* Section Navigation Tabs */}
           <div className="bg-white p-1.5 rounded-xl border border-stone-200 shadow-2xs flex flex-wrap gap-1">
             {[
@@ -2284,7 +2285,7 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
         {/* ========================================================================= */}
         {/* RIGHT COLUMN: LIVE CERTIFICATE PREVIEW (EXACT OUTPUT WITH IMMEDIATE UPDATES) */}
         {/* ========================================================================= */}
-        <div className="lg:col-span-6 space-y-3">
+        <div className="lg:col-span-6 space-y-3 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
           <div className="bg-white p-3.5 rounded-2xl border border-stone-200 shadow-xs flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />

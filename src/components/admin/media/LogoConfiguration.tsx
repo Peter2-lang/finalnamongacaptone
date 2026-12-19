@@ -812,7 +812,7 @@ export const LogoConfiguration: React.FC<LogoConfigurationProps> = ({
 
       {/* ───────────────────── EDIT IMAGE MODAL ───────────────────── */}
       {editingLogoKey && activeEditingEntry && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-start justify-center p-4 bg-black/60 backdrop-blur-xs overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-stone-200 space-y-6 my-8 animate-in fade-in zoom-in-95">
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-stone-200 pb-4">

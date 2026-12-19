@@ -1,4 +1,5 @@
 import { activityLogMiddleware, recordActivity } from './activityLog.ts';
+import { normalizePrintLogos } from '../utils/printLogos.ts';
 import { FarmerSwineError, getRegistrationFarmer, registerFarmerSwine } from '../db/farmerSwineRegistration.ts';
 import { loadRegistryRealtimeCapability } from './registryRealtime.ts';
 import { loadPublicRegistrySummary } from './publicRegistry.ts';
@@ -1358,6 +1359,13 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
     }
     if (!sharedModuleArrayKeys.has(req.params.key) && (typeof req.body.data !== 'object' || req.body.data === null || Array.isArray(req.body.data))) {
       return res.status(400).json({ success: false, error: 'This module data must be an object.' });
+    }
+    if (req.params.key === 'official_reports_config') {
+      // Print logos: only safe image URLs/data, at most eight, within the setting size limit.
+      req.body.data = { ...req.body.data, printLogos: normalizePrintLogos(req.body.data.printLogos) };
+      if (JSON.stringify(req.body.data).length > 3_000_000) {
+        return res.status(413).json({ success: false, error: 'The logos are too large. Use smaller images.' });
+      }
     }
     try {
       if (req.params.key === 'certificate_templates' && req.body.data.sourceDocument) {

@@ -1,4 +1,5 @@
 import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
+import { PrintLogoRow } from '../common/PrintLogos';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
@@ -1263,7 +1264,7 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
 
       {/* MODAL: Conduct / Update Biosecurity Audit */}
       {isAuditModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-start justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-stone-200 overflow-hidden my-8 animate-in fade-in zoom-in-95">
             <div className="p-5 bg-gradient-to-r from-emerald-900 to-teal-900 text-white flex items-center justify-between">
               <div>
@@ -1476,7 +1477,7 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
 
       {/* MODAL: Log Biosecurity Incident */}
       {isIncidentModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-start justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-stone-200 overflow-hidden my-8 animate-in fade-in zoom-in-95">
             <div className="p-5 bg-gradient-to-r from-amber-900 to-stone-900 text-white flex items-center justify-between">
               <div>
@@ -1578,7 +1579,7 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
 
       {/* MODAL: Broadcast Biosecurity Advisory */}
       {isAdvisoryModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-start justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-stone-200 overflow-hidden my-8 animate-in fade-in zoom-in-95">
             <div className="p-5 bg-gradient-to-r from-emerald-900 to-teal-900 text-white flex items-center justify-between">
               <div>
@@ -1684,10 +1685,11 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
 
       {/* PRINT PREVIEW / CERTIFICATE MODAL */}
       {printingAudit && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-start justify-center p-4 overflow-y-auto">
           <div data-print-document="biosecurity-certificate" className="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-stone-200 overflow-hidden my-8 p-8 space-y-6">
             {/* Header with Republic of the Philippines */}
             <div className="text-center space-y-1 border-b-2 border-emerald-900 pb-4">
+              <PrintLogoRow className="mb-2" sizeClass="h-12 w-12" />
               <div className="text-[11px] uppercase tracking-widest text-stone-500 font-semibold"><InterfaceText source="Republic of the Philippines • Province of Southern Leyte" /></div>
               <h2 className="text-lg font-black text-stone-900 uppercase"><InterfaceText source="Municipality of Hinunangan" /></h2>
               <div className="text-xs font-bold text-emerald-800">
