@@ -14,7 +14,7 @@ for (const [width, height] of [[1600, 823], [1366, 768], [390, 844]]) {
   await fixture(page, 'admin', { records: [] });
   await page.route(/\/api\/module-data\/certificate_templates/, r => r.fulfill({ json: { success: true, data: [...BARANGAY_SALE_TRANSPORT_TEMPLATES, ...INITIAL_CERTIFICATE_TEMPLATES] } }));
   await page.goto(base + '/certificate'); await page.waitForTimeout(4500);
-  await page.getByRole('tab', { name: /Barangay Certification/i }).first().click(); await page.waitForTimeout(1200);
+  await page.getByLabel('Document', { exact: true }).selectOption('barangay_certification'); await page.waitForTimeout(1200);
   await page.getByRole('button', { name: /Edit Layout/i }).first().click(); await page.waitForTimeout(1500);
   const measure = () => page.evaluate(() => {
     const panel = document.querySelector('[data-preview-fit]') as HTMLElement;

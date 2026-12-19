@@ -17,10 +17,10 @@ await fixture(page, 'admin', { records });
 const errors: string[] = [];
 page.on('pageerror', error => errors.push(error.message));
 await page.goto(`${base}/certificate`);
-await page.getByRole('tab', { name: /Masterlist Registry/ }).waitFor({ timeout: 30000 });
+await page.getByLabel('Document', { exact: true }).waitFor({ timeout: 30000 });
 const tabs = ['Barangay Certification', 'Issued Archive', 'Masterlist Registry', 'Transmittal Letter', 'Raisers Directory', 'Biosecurity Report', 'Official Reports'];
 for (const name of tabs) {
-  await page.getByRole('tab', { name: new RegExp(name) }).click();
+  await page.getByLabel('Document', { exact: true }).selectOption({ label: new RegExp(name) as any }).catch(async () => { const opt = await page.getByLabel('Document', { exact: true }).locator('option', { hasText: new RegExp(name) }).first().getAttribute('value'); await page.getByLabel('Document', { exact: true }).selectOption(opt!); });
   await page.waitForTimeout(600);
   const main = page.locator('main');
   const print = main.getByRole('button', { name: /^(Print|Print Report|Print Document|Print Letter)/ }).first();
