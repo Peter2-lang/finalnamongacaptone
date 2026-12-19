@@ -44,3 +44,25 @@ test('snapshot publishes active and archived records atomically and preserves qu
     assert.equal(records.find(record=>record.id==='edited')?.isSynced,false);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test('registry cache stays out of localStorage and an unchanged cloud snapshot does not re-render the app', async () => {
+  storageService.setCurrentUser(owner);
+  const events: any[] = [];
+  window.dispatchEvent = (event:any) => { if(event.type==='swine_records_updated') events.push(event.detail); return true; };
+  const originalFetch = globalThis.fetch;
+  const rows = [{id:'a',updatedAt:'1'},{id:'b',updatedAt:'1'}];
+  globalThis.fetch = async () => new Response(JSON.stringify({success:true,total:rows.length,data:rows}), {headers:{'content-type':'application/json'}});
+  try {
+    await storageService.fetchSwineRecords({});
+    const first = events.length;
+    await storageService.fetchSwineRecords({});
+    assert.equal(events.length, first, 'same records: no second update event');
+    rows[1] = {id:'b',updatedAt:'2'};
+    await storageService.fetchSwineRecords({});
+    assert.equal(events.length, first + 1, 'edited record: one update event');
+    assert.equal(items.get('da_hinunangan_swine_records_v1'), undefined);
+    assert.equal(storageService.getSwineRecords().length, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

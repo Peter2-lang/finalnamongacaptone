@@ -1,6 +1,6 @@
 import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
-import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useMemo, useEffect, useCallback, useDeferredValue } from 'react';
 import { createPortal } from 'react-dom';
 import {
   FileText,
@@ -46,6 +46,7 @@ import { AVAILABLE_PLACEHOLDERS } from '../../utils/templateReplacer';
 import { replaceTemplatePlaceholders } from '../../utils/templateReplacer';
 import { DynamicCertificateView } from './DynamicCertificateView';
 import { mediaApi, moduleDataApi } from '../../services/api';
+import { FitPagePreview, type PreviewFitMode } from './FitPagePreview';
 import { filterCertificateTemplates } from '../../utils/certificateTemplateFilters';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { useCertificateTemplateSync } from '../../hooks/useCertificateTemplateSync';
@@ -275,6 +276,17 @@ export const CertificateTemplateEditor: React.FC<CertificateTemplateEditorProps>
   const [templateLoadError, setTemplateLoadError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  // Live preview zoom: the whole page fits by default (no scrolling to see the certificate).
+  const [previewFit, setPreviewFit] = useState<PreviewFitMode>(() => {
+    try {
+      const saved = localStorage.getItem('da_cert_preview_fit');
+      return saved === 'width' || saved === 'actual' ? saved : 'page';
+    } catch { return 'page'; }
+  });
+  const choosePreviewFit = (mode: PreviewFitMode) => {
+    setPreviewFit(mode);
+    try { localStorage.setItem('da_cert_preview_fit', mode); } catch { /* optional */ }
+  };
   const templateLoadSequence = useRef(0);
   const [isUploadingAsset, setIsUploadingAsset] = useState(false);
 
@@ -349,6 +361,8 @@ export const CertificateTemplateEditor: React.FC<CertificateTemplateEditorProps>
 
   // Search & Filters for Template Switcher
   const [searchQuery, setSearchQuery] = useState('');
+  // The template list is folded by default so the editor and live preview get the screen.
+  const [isTemplateListOpen, setIsTemplateListOpen] = useState(false);
   const [selectedBarangayFilter, setSelectedBarangayFilter] = useState('all');
   const [selectedDocTypeFilter, setSelectedDocTypeFilter] = useState('all');
   const [selectedLanguageFilter, setSelectedLanguageFilter] = useState('all');
@@ -382,7 +396,7 @@ export const CertificateTemplateEditor: React.FC<CertificateTemplateEditorProps>
   }, [isImportDialogOpen]);
 
   // Placeholder-only context prevents example data from being mistaken for an issued document.
-  const sampleDataContext = {
+  const sampleDataContext = useMemo(() => ({
     resident_name: '—',
     farmer_name: '—',
     barangay: template.barangay === 'All' ? '—' : template.barangay,
@@ -406,7 +420,18 @@ export const CertificateTemplateEditor: React.FC<CertificateTemplateEditorProps>
     male_count: '—',
     color_description: '—',
     issued_at: template.barangay === 'All' ? '—' : `Barangay ${template.barangay}, Hinunangan, Southern Leyte`,
-  };
+  }), [template.barangay]);
+
+  // Typing stays responsive: the preview re-renders with the latest edits right after, not on every key.
+  const previewTemplate = useDeferredValue(template);
+  const certificatePreview = useMemo(() => (
+    <DynamicCertificateView
+      containerRef={printRef}
+      template={previewTemplate}
+      data={sampleDataContext}
+      previewOnly
+    />
+  ), [previewTemplate, sampleDataContext]);
 
   // Filtered list of templates
   const filteredTemplates = useMemo(() => {
@@ -968,6 +993,8 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
     if (!printRef.current || isExportingPdf) return;
     setIsExportingPdf(true);
     try {
+      // The preview is shown scaled; let it render at 100% before capturing.
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const safeName = template.name.trim().replace(/[^a-z0-9_-]+/gi, '-').replace(/^-|-$/g, '') || 'certificate-template';
       const format = template.pageSize === 'Folio'
         ? [215.9, 330.2] as [number, number]
@@ -1010,14 +1037,14 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
       )}
 
       {/* Header Bar */}
-      <div className="bg-slate-900 text-white px-6 py-4 flex flex-wrap items-center justify-between gap-4 border-b border-slate-800">
+      <div className="bg-slate-900 text-white px-4 py-3 sm:px-6 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white shadow-md">
             <Building2 className="w-5 h-5" />
           </div>
           <div>
             <h2 className="text-base font-black text-white">Certificate Template & Layout Customizer</h2>
-            <p className="text-xs text-slate-400">
+            <p className="hidden text-xs text-slate-400 2xl:block">
               Configure dynamic seals, horizontal signature lines, body paragraphs, and watermark per Barangay
             </p>
           </div>
@@ -1084,7 +1111,7 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
       </div>
 
       {/* FORMAT TEMPLATES SEARCH & FILTER BAR */}
-      <div className="bg-slate-800 text-slate-200 px-6 py-3 border-b border-slate-700 space-y-2.5">
+      <div className="bg-slate-800 text-slate-200 px-4 py-2.5 sm:px-6 border-b border-slate-700 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Search Input */}
           <div className="relative flex-1 min-w-[260px]">
@@ -1206,15 +1233,25 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
             No saved templates are available yet. Save this draft to create the first template.
           </p>
         )}
-        <div className="flex flex-wrap items-center gap-1.5 pt-1 overflow-x-auto">
-          <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider shrink-0 mr-1">
-            TEMPLATES ({filteredTemplates.length}):
+        <button
+          type="button"
+          aria-expanded={isTemplateListOpen}
+          onClick={() => setIsTemplateListOpen(open => !open)}
+          className="flex w-full items-center gap-2 rounded-lg px-1 py-0.5 text-left text-xs cursor-pointer hover:bg-slate-700/60"
+        >
+          <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider shrink-0">
+            Templates ({filteredTemplates.length})
           </span>
+          <span className="min-w-0 truncate font-bold text-white">Editing: {template.name || 'Untitled template'}</span>
+          <span className="ml-auto shrink-0 font-bold text-blue-300">{isTemplateListOpen ? 'Hide list ▲' : 'Switch template ▼'}</span>
+        </button>
+        {isTemplateListOpen && (
+        <div className="flex max-h-32 flex-wrap items-center gap-1.5 overflow-y-auto pt-1">
           {filteredTemplates.map(tpl => (
             <button
               key={tpl.id}
               type="button"
-              onClick={() => handleSelectTemplate(tpl)}
+              onClick={() => { handleSelectTemplate(tpl); setIsTemplateListOpen(false); }}
               className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer border shrink-0 ${
                 template.id === tpl.id
                   ? 'bg-blue-600 text-white border-blue-500 shadow-xs'
@@ -1228,6 +1265,7 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
             <span className="text-xs text-slate-400 italic">No templates matching &ldquo;{searchQuery}&rdquo;</span>
           )}
         </div>
+        )}
       </div>
 
       {/* Main 2-Column Workspace (Left: Sections, Right: Live Certificate Preview) */}
@@ -2285,8 +2323,8 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
         {/* ========================================================================= */}
         {/* RIGHT COLUMN: LIVE CERTIFICATE PREVIEW (EXACT OUTPUT WITH IMMEDIATE UPDATES) */}
         {/* ========================================================================= */}
-        <div className="lg:col-span-6 space-y-3 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
-          <div className="bg-white p-3.5 rounded-2xl border border-stone-200 shadow-xs flex items-center justify-between gap-3">
+        <div className="lg:col-span-6 flex flex-col gap-3 lg:min-h-0">
+          <div className="bg-white px-3.5 py-2.5 rounded-2xl border border-stone-200 shadow-xs flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
               <span className="text-xs font-black text-slate-900 uppercase tracking-wide">
@@ -2295,6 +2333,19 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
             </div>
 
             <div className="flex items-center gap-2">
+              <div role="group" aria-label="Preview size" className="flex rounded-xl border border-stone-200 bg-stone-100 p-0.5 text-[11px] font-bold">
+                {([['page', 'Whole page'], ['width', 'Fit width'], ['actual', '100%']] as const).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={previewFit === mode}
+                    onClick={() => choosePreviewFit(mode)}
+                    className={`rounded-lg px-2.5 py-1 transition cursor-pointer ${previewFit === mode ? 'bg-white text-slate-900 shadow-2xs' : 'text-stone-500 hover:text-slate-800'}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
                 onClick={handlePrint}
@@ -2306,15 +2357,13 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
             </div>
           </div>
 
-          {/* Scaled & Scrollable Document Canvas (No floating distracting buttons) */}
-          <div className="bg-slate-200/90 p-4 sm:p-6 rounded-2xl border border-stone-300 shadow-inner overflow-x-auto">
-            <DynamicCertificateView
-              containerRef={printRef}
-              template={template}
-              data={sampleDataContext}
-              previewOnly
-            />
-          </div>
+          {/* The whole certificate fits the panel; edits on the left show here immediately. */}
+          <FitPagePreview
+            mode={isExportingPdf ? 'actual' : previewFit}
+            className="h-[72vh] rounded-2xl border border-stone-300 bg-slate-200/90 p-3 shadow-inner sm:p-4 lg:h-auto lg:min-h-0 lg:flex-1"
+          >
+            {certificatePreview}
+          </FitPagePreview>
         </div>
       </div>
 

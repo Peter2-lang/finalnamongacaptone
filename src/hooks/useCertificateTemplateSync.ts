@@ -12,11 +12,16 @@ export function useCertificateTemplateSync(
   useEffect(() => {
     if (!enabled) return;
     let active = true;
+    let lastRefresh = 0;
+    // focus + visibilitychange fire together; templates change rarely, so refresh at most every 10 s.
     const refreshIfVisible = () => {
-      if (document.visibilityState === 'visible') void refresh();
+      if (document.visibilityState !== 'visible' || Date.now() - lastRefresh < 10_000) return;
+      lastRefresh = Date.now();
+      void refresh();
     };
+    lastRefresh = Date.now();
     void refresh();
-    const intervalId = window.setInterval(refreshIfVisible, 30_000);
+    const intervalId = window.setInterval(refreshIfVisible, 60_000);
     window.addEventListener('focus', refreshIfVisible);
     document.addEventListener('visibilitychange', refreshIfVisible);
 

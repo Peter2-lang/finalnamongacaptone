@@ -102,7 +102,10 @@ export async function downloadElementAsPdf(
   const mmPerPixel = contentWidth / canvas.width;
   const sliceHeight = Math.max(1, Math.floor(contentHeight / mmPerPixel));
 
+  // A leftover of a few pixels (border, rounding) would otherwise print as an almost blank extra page.
+  const minLastSlice = Math.ceil(3 / mmPerPixel);
   for (let sourceY = 0; sourceY < canvas.height; sourceY += sliceHeight) {
+    if (sourceY > 0 && canvas.height - sourceY < minLastSlice) break;
     if (sourceY > 0) pdf.addPage(format, orientation);
 
     const currentSliceHeight = Math.min(sliceHeight, canvas.height - sourceY);
