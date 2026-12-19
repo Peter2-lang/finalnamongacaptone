@@ -14,7 +14,17 @@ import {
   Search,
   Filter,
   Megaphone,
+  Paperclip,
+  X,
+  Trash2,
+  Download,
+  FileText,
+  Image as ImageIcon,
 } from 'lucide-react';
+import { uploadMessageFileDirect } from '../../services/directUpload';
+import {
+  MESSAGE_FILE_ACCEPT, MESSAGE_FILE_MAX_COUNT, formatFileSize, messageFileProblem, messageFilesOf, type MessageFile,
+} from '../../utils/messageFiles';
 import { Barangay, MessageItem, UserAccount } from '../../types';
 import { storageService } from '../../services/storageService';
 import { messagesApi } from '../../services/api';
@@ -40,6 +50,12 @@ export const MessagingCenter: React.FC<MessagingCenterProps> = ({
   const [selectedMessage, setSelectedMessage] = useState<MessageItem | null>(messages[0] || null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [openingFileId, setOpeningFileId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<'me' | 'everyone' | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'super_admin';
   const focalBarangay = currentUser?.assignedBarangay;
@@ -58,6 +74,7 @@ export const MessagingCenter: React.FC<MessagingCenterProps> = ({
 
   // Filter messages visible to current user
   const visibleMessages = messages.filter(m => {
+    if (userId && m.hiddenBy?.includes(userId)) return false; // deleted for me
     if (isAdmin) return true; // Admin sees all messages
     if (m.recipientId) return m.recipientId === (currentUser?.authUserId || currentUser?.id) || m.senderId === (currentUser?.authUserId || currentUser?.id);
     if (m.senderId === (currentUser?.authUserId || currentUser?.id)) return true;
@@ -81,8 +98,12 @@ export const MessagingCenter: React.FC<MessagingCenterProps> = ({
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (sending || !currentUser) return;
-    if (!subject.trim() || !body.trim()) {
-      alertError('Please fill out both subject and message content.');
+    if (!subject.trim() || (!body.trim() && files.length === 0)) {
+      alertError('Add a subject and a message or at least one file.');
+      return;
+    }
+    if (files.length && storageService.isEffectiveOffline()) {
+      setError('Files can only be sent while online. Remove the files or try again when connected.');
       return;
     }
 
@@ -106,6 +127,13 @@ export const MessagingCenter: React.FC<MessagingCenterProps> = ({
     setSending(true);
     setError(null);
     try {
+      const uploaded: MessageFile[] = [];
+      for (const [index, file] of files.entries()) {
+        setUploadStatus(`Uploading ${index + 1} of ${files.length}: ${file.name}`);
+        uploaded.push(await uploadMessageFileDirect(file));
+      }
+      setUploadStatus(null);
+      if (uploaded.length) newMessage.attachments = uploaded;
       const saved = storageService.isEffectiveOffline()
         ? (await offlineSyncEngine.queueMessage(newMessage), newMessage)
         : await messagesApi.send(newMessage);
@@ -115,13 +143,63 @@ export const MessagingCenter: React.FC<MessagingCenterProps> = ({
       setSelectedMessage(saved);
       setSubject('');
       setBody('');
+      setFiles([]);
       onRefreshBadge?.();
     } catch (error) { setError(error instanceof Error ? error.message : 'Unable to send message.'); }
-    finally { setSending(false); }
+    finally { setSending(false); setUploadStatus(null); }
+  };
+
+  const addFiles = (list: FileList | null) => {
+    if (!list) return;
+    const next = [...files];
+    const problems: string[] = [];
+    for (const file of Array.from(list)) {
+      const problem = messageFileProblem(file);
+      if (problem) problems.push(problem);
+      else if (next.length >= MESSAGE_FILE_MAX_COUNT) problems.push(`Up to ${MESSAGE_FILE_MAX_COUNT} files per message.`);
+      else if (!next.some(item => item.name === file.name && item.size === file.size)) next.push(file);
+    }
+    setFiles(next);
+    setError(problems.length ? [...new Set(problems)].join(' ') : null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const openFile = async (message: MessageItem, file: MessageFile) => {
+    setOpeningFileId(file.id);
+    try {
+      const { url } = await messagesApi.fileUrl(message.id, file.id);
+      const link = document.createElement('a');
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.download = file.name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } catch (error) { setError(error instanceof Error ? error.message : 'Unable to open the file.'); }
+    finally { setOpeningFileId(null); }
+  };
+
+  const canDeleteForEveryone = (message: MessageItem) => isAdmin || message.senderId === userId || message.senderId === currentUser?.id;
+
+  const deleteSelected = async (scope: 'me' | 'everyone') => {
+    if (!selectedMessage || deleting) return;
+    setDeleting(true);
+    try {
+      await messagesApi.delete(selectedMessage.id, scope);
+      const updated = messages.filter(item => item.id !== selectedMessage.id);
+      storageService.saveMessages(updated);
+      setMessages(updated);
+      setSelectedMessage(updated.find(item => !(userId && item.hiddenBy?.includes(userId))) || null);
+      setConfirmDelete(null);
+      onRefreshBadge?.();
+    } catch (error) { setError(error instanceof Error ? error.message : 'Unable to delete the message.'); }
+    finally { setDeleting(false); }
   };
 
   const handleSelectMessage = async (msg: MessageItem) => {
     setSelectedMessage(msg);
+    setConfirmDelete(null);
     if (!isReadByCurrentUser(msg)) {
       try {
         await messagesApi.markRead(msg.id);
@@ -227,12 +305,47 @@ export const MessagingCenter: React.FC<MessagingCenterProps> = ({
                 <label className="block font-semibold text-stone-700 mb-1">Message Body</label>
                 <textarea
                   rows={5}
-                  required
                   value={body}
                   onChange={e => setBody(e.target.value)}
                   placeholder="Enter directives, instructions, or field situation reports..."
                   className="w-full px-3 py-2 rounded-lg border border-stone-300 focus:ring-2 focus:ring-emerald-600 focus:outline-hidden leading-relaxed"
                 />
+              </div>
+
+              <div className="space-y-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept={MESSAGE_FILE_ACCEPT}
+                  className="sr-only"
+                  id="message-file-input"
+                  onChange={event => addFiles(event.target.files)}
+                />
+                <label
+                  htmlFor="message-file-input"
+                  className={`inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg border border-dashed border-emerald-400 bg-emerald-50 px-3 py-2 font-bold text-emerald-800 hover:bg-emerald-100 ${files.length >= MESSAGE_FILE_MAX_COUNT ? 'pointer-events-none opacity-50' : ''}`}
+                >
+                  <Paperclip className="h-3.5 w-3.5" /> Attach files
+                </label>
+                <span className="ml-2 text-[10px] text-stone-500">PDF, Word, Excel, PowerPoint, CSV, text or images · up to {MESSAGE_FILE_MAX_COUNT} files, 10 MB each</span>
+                {files.length > 0 && (
+                  <ul aria-label="Files to send" className="space-y-1.5">
+                    {files.map((file, index) => (
+                      <li key={`${file.name}-${index}`} className="flex items-center justify-between gap-2 rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5">
+                        <span className="flex min-w-0 items-center gap-2">
+                          {file.type.startsWith('image/') ? <ImageIcon className="h-3.5 w-3.5 shrink-0 text-emerald-700" /> : <FileText className="h-3.5 w-3.5 shrink-0 text-emerald-700" />}
+                          <span className="truncate font-semibold text-stone-800">{file.name}</span>
+                          <span className="shrink-0 text-[10px] text-stone-500">{formatFileSize(file.size)}</span>
+                        </span>
+                        <button type="button" aria-label={`Remove ${file.name}`} onClick={() => setFiles(previous => previous.filter((_, i) => i !== index))} className="rounded p-1 text-stone-500 hover:bg-stone-200 hover:text-stone-800">
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {uploadStatus && <p role="status" className="text-[11px] font-semibold text-emerald-800">{uploadStatus}</p>}
               </div>
 
               <div className="pt-2 flex justify-end">
@@ -299,6 +412,11 @@ export const MessagingCenter: React.FC<MessagingCenterProps> = ({
                           {msg.priority.toUpperCase()}
                         </span>
                         <span className="text-stone-900 font-semibold text-xs">{msg.subject || msg.title || 'Official Advisory'}</span>
+                        {messageFilesOf(msg).length > 0 && (
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-stone-500" title={`${messageFilesOf(msg).length} file(s)`}>
+                            <Paperclip className="h-3 w-3" />{messageFilesOf(msg).length}
+                          </span>
+                        )}
                       </div>
 
                       <div className="text-[11px] text-stone-500 line-clamp-1">{msg.body || msg.content || ''}</div>
@@ -338,7 +456,7 @@ export const MessagingCenter: React.FC<MessagingCenterProps> = ({
                         : 'bg-stone-100 text-stone-700'
                     }`}
                   >
-                    {selectedMessage.priority}<InterfaceText source="Notice" /></span>
+                    {selectedMessage.priority}{" "}<InterfaceText source="Notice" /></span>
                   <h3 className="text-base font-bold text-stone-900 mt-1.5">{selectedMessage.subject || selectedMessage.title || 'Official Advisory'}</h3>
                   <p className="text-[11px] text-stone-500 mt-0.5">
                     Sender: <strong>{selectedMessage.senderName}</strong> • Target:{' '}
@@ -354,8 +472,62 @@ export const MessagingCenter: React.FC<MessagingCenterProps> = ({
                 </span>
               </div>
 
-              <div className="text-stone-800 leading-relaxed whitespace-pre-wrap text-sm bg-stone-50 p-4 rounded-xl border border-stone-200">
-                {selectedMessage.body || selectedMessage.content || ''}
+              {(selectedMessage.body || selectedMessage.content) && (
+                <div className="text-stone-800 leading-relaxed whitespace-pre-wrap text-sm bg-stone-50 p-4 rounded-xl border border-stone-200">
+                  {selectedMessage.body || selectedMessage.content}
+                </div>
+              )}
+
+              {messageFilesOf(selectedMessage).length > 0 && (
+                <div className="space-y-2">
+                  <p className="flex items-center gap-1.5 font-bold text-stone-700"><Paperclip className="h-3.5 w-3.5" /> Files ({messageFilesOf(selectedMessage).length})</p>
+                  <ul className="grid gap-2 sm:grid-cols-2">
+                    {messageFilesOf(selectedMessage).map(file => (
+                      <li key={file.id} className="flex items-center justify-between gap-2 rounded-xl border border-stone-200 bg-white px-3 py-2">
+                        <span className="flex min-w-0 items-center gap-2">
+                          {file.mimeType.startsWith('image/') ? <ImageIcon className="h-4 w-4 shrink-0 text-emerald-700" /> : <FileText className="h-4 w-4 shrink-0 text-emerald-700" />}
+                          <span className="min-w-0">
+                            <span className="block truncate font-semibold text-stone-800">{file.name}</span>
+                            <span className="text-[10px] text-stone-500">{formatFileSize(file.size)}</span>
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void openFile(selectedMessage, file)}
+                          disabled={openingFileId === file.id}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1.5 font-bold text-white hover:bg-emerald-800 disabled:opacity-60"
+                        >
+                          <Download className="h-3.5 w-3.5" /> {openingFileId === file.id ? 'Opening…' : 'Open'}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-stone-100 pt-3">
+                {confirmDelete ? (
+                  <>
+                    <span className="font-semibold text-red-800">
+                      {confirmDelete === 'everyone' ? 'Delete this message for everyone? Its files are deleted too.' : 'Remove this message from your inbox?'}
+                    </span>
+                    <button type="button" onClick={() => void deleteSelected(confirmDelete)} disabled={deleting} className="rounded-lg bg-red-600 px-3 py-1.5 font-bold text-white hover:bg-red-700 disabled:opacity-60">
+                      {deleting ? 'Deleting…' : 'Delete'}
+                    </button>
+                    <button type="button" onClick={() => setConfirmDelete(null)} className="rounded-lg border border-stone-300 px-3 py-1.5 font-bold text-stone-700 hover:bg-stone-50">Cancel</button>
+                  </>
+                ) : (
+                  <>
+                    <button type="button" onClick={() => setConfirmDelete('me')} className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 px-3 py-1.5 font-bold text-stone-700 hover:bg-stone-50">
+                      <Trash2 className="h-3.5 w-3.5" /> Delete for me
+                    </button>
+                    {canDeleteForEveryone(selectedMessage) && (
+                      <button type="button" onClick={() => setConfirmDelete('everyone')} className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-1.5 font-bold text-red-700 hover:bg-red-50">
+                        <Trash2 className="h-3.5 w-3.5" /> Delete for everyone
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
             </div>
           )}

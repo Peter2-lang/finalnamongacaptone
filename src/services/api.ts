@@ -542,8 +542,20 @@ export const messagesApi = {
     return true;
   },
 
-  async delete(id: string): Promise<boolean> {
-    const res = await fetchReadBounded(`/api/messages/${encodeURIComponent(id)}`, {
+  /** A short-lived download link for a file attached to a message. */
+  async fileUrl(messageId: string, fileId: string): Promise<{ url: string; name: string }> {
+    const res = await fetchReadBounded(`/api/messages/${encodeURIComponent(messageId)}/files/${encodeURIComponent(fileId)}`, {
+      method: 'GET',
+      headers: getAuthHeaders(),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.success) throw new Error(data?.error || `Unable to open the file (${res.status}).`);
+    return data.data;
+  },
+
+  /** scope "me" removes the message from your inbox only; "everyone" deletes it (sender or admin). */
+  async delete(id: string, scope: 'me' | 'everyone' = 'everyone'): Promise<boolean> {
+    const res = await fetchReadBounded(`/api/messages/${encodeURIComponent(id)}${scope === 'me' ? '?scope=me' : ''}`, {
       method: 'DELETE',
       headers: getAuthHeaders(),
     });
