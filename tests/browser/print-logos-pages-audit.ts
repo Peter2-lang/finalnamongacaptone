@@ -64,11 +64,11 @@ if (opened) {
 }
 // 2) Official report masterlist uses the logo
 const cert = await open('/certificate');
-await cert.getByRole('tab', { name: /Masterlist/i }).first().click().catch(() => {}); await cert.waitForTimeout(1200);
+await cert.getByLabel('Document', { exact: true }).selectOption('masterlist'); await cert.waitForTimeout(1200);
 console.log('masterlist custom logo:', await cert.locator('[data-print-document="masterlist"] img[alt="test-logo"]').count());
 await pdf(cert, () => cert.getByRole('button', { name: /^Print$/ }).first().click(), 'masterlist.pdf');
 // 3) Certificate editor opens as a pop-up that fits the screen
-await cert.getByRole('tab', { name: /Barangay Certification/i }).first().click(); await cert.waitForTimeout(1500);
+await cert.getByLabel('Document', { exact: true }).selectOption('barangay_certification'); await cert.waitForTimeout(1500);
 await cert.getByRole('button', { name: /Edit Layout/i }).first().click(); await cert.waitForTimeout(1500);
 const dlg = cert.getByRole('dialog', { name: /Edit certificate template/ });
 const box = await dlg.boundingBox();

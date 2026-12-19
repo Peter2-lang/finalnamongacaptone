@@ -2,6 +2,7 @@ import { logExportEvent } from '../../services/activityLogApi';
 import { PrintLogoRow, PrintLogoSlot } from '../common/PrintLogos';
 import { PrintLogoManager } from '../common/PrintLogoManager';
 import {usePagePreference,text,dateFilter,choice} from '../../hooks/usePagePreference';
+import { countDistinctRaisers, groupMasterlistRows } from '../../utils/masterlistGrouping';
 import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
@@ -536,10 +537,10 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
   }, [isUserAdmin, selectedBarangayScope, userAssignedBarangay]);
 
   // Aggregate Stats
-  const totalRaisersCount = useMemo(() => {
-    const set = new Set(filteredSwineList.map(s => s.farmerName));
-    return set.size;
-  }, [filteredSwineList]);
+  // Same raiser typed differently ("VERGIE A. TAMPOS" / "Vergie A Tampos") counts once.
+  const totalRaisersCount = useMemo(() => countDistinctRaisers(filteredSwineList), [filteredSwineList]);
+  // Identical swine of one raiser become one masterlist row with a head count.
+  const masterlistRows = useMemo(() => groupMasterlistRows(filteredSwineList), [filteredSwineList]);
 
   const totalSwineHeads = useMemo(() => {
     return filteredSwineList.length;
@@ -580,6 +581,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
     const col = columns.find(c => c.key === key);
     return col ? col.visible : true;
   };
+
 
   // Barangays with their record counts, for the scope picker (focal users see only their barangay).
   const masterlistBarangayOptions = useMemo(() => {
@@ -700,7 +702,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
       'Ear Tag ID',
     ];
 
-    const rows = filteredSwineList.map(s => {
+    const rows = masterlistRows.map(({ record: s, records: groupRecords, heads }) => {
       const { familyName, givenName, middleName } = parseFullName(s.farmerName);
       const bday = getFarmerBirthday(s);
       const dobVal = s.birthDate || s.dateOfBirth || s.date_of_birth || s.dob;
@@ -719,12 +721,12 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
         s.farmName || s.farmerAddress || '—',
         s.latitude,
         s.longitude,
-        1,
+        heads,
         s.breed || '—',
         s.weightKg,
         s.farmScale || s.farmType || '—',
         s.biosecurityStatus || '—',
-        s.earTagNo || '—',
+        groupRecords.map(record => record.earTagNo || record.pigIdTag).filter(Boolean).join('; ') || '—',
       ].map(toCsvCell).join(',');
     });
 
@@ -826,6 +828,16 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
     }
     return list;
   }, [isUserAdmin, userAssignedBarangay, userBarangayId, reportBarangayFilter, reportCertTypeFilter, reportDateFrom, reportDateTo, issuedCertificates]);
+
+  const documentOptions: Array<{ value: DocumentType; label: string }> = [
+    { value: 'barangay_certification', label: 'Barangay Certification (Official Format)' },
+    { value: 'issued_archive', label: `Issued Archive (${issuedCertificates.length})` },
+    { value: 'masterlist', label: 'Masterlist Registry' },
+    { value: 'transmittal', label: 'Transmittal Letter' },
+    { value: 'directory', label: 'Raisers Directory' },
+    { value: 'biosecurity_report', label: 'Biosecurity Report' },
+    { value: 'official_reports', label: `Official Reports (${officialReportRecords.length})` },
+  ];
 
   const reportTotalHeads = useMemo(() => {
     return officialReportRecords.reduce((sum, c) => sum + (Number(c.numberOfHeads) || 0), 0);
@@ -1128,127 +1140,26 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
         </div>
       </div>
 
-      {/* Document Type Selector Bar */}
+      {/* Document Type Selector (dropdown) */}
       <div className="bg-white border-b border-stone-200 px-6 py-2.5 shadow-2xs">
         <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3 px-2 sm:px-0">
           {/* Document Types */}
-          <div role="tablist" aria-label="Document workflows" className="flex w-full flex-nowrap items-center gap-2 overflow-x-auto py-1">
-            <span className="hidden shrink-0 text-[11px] font-black tracking-wider text-slate-600 uppercase mr-1 sm:inline">
-              DOCUMENT:
+          <label className="flex w-full min-w-0 items-center gap-3 sm:w-auto sm:min-w-[360px]">
+            <span className="shrink-0 text-[11px] font-black tracking-wider text-slate-600 uppercase">Document:</span>
+            <span className="relative min-w-0 flex-1">
+              <select
+                aria-label="Document"
+                value={documentType}
+                onChange={event => setDocumentType(event.target.value as DocumentType)}
+                className="min-h-11 w-full cursor-pointer appearance-none rounded-xl border border-blue-300 bg-blue-50 py-2 pl-3.5 pr-10 text-sm font-bold text-blue-900 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                {documentOptions.map(option => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+              <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-blue-700" />
             </span>
-
-            {/* 1. Barangay Certification */}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={documentType === 'barangay_certification'}
-              onClick={() => setDocumentType('barangay_certification')}
-              className={`inline-flex min-h-11 shrink-0 items-center gap-2 text-xs font-semibold px-3.5 py-1.5 rounded-lg transition cursor-pointer border ${
-                documentType === 'barangay_certification'
-                  ? 'bg-blue-600 border-blue-600 text-white font-bold shadow-xs'
-                  : 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50'
-              }`}
-            >
-              <Award className="w-3.5 h-3.5" />
-              <span>Barangay Certification (Official Format)</span>
-            </button>
-
-            {/* 2. Issued Archive */}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={documentType === 'issued_archive'}
-              onClick={() => setDocumentType('issued_archive')}
-              className={`inline-flex min-h-11 shrink-0 items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded-lg transition cursor-pointer border ${
-                documentType === 'issued_archive'
-                  ? 'bg-blue-50 border-blue-500 text-blue-800 font-bold shadow-2xs'
-                  : 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50'
-              }`}
-            >
-              <FileCheck className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Issued Archive ({issuedCertificates.length})</span>
-            </button>
-
-            {/* 3. Masterlist Registry */}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={documentType === 'masterlist'}
-              onClick={() => setDocumentType('masterlist')}
-              className={`inline-flex min-h-11 shrink-0 items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded-lg transition cursor-pointer border ${
-                documentType === 'masterlist'
-                  ? 'bg-blue-50 border-blue-500 text-blue-800 font-bold shadow-2xs'
-                  : 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50'
-              }`}
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-blue-600" />
-              <span>Masterlist Registry</span>
-            </button>
-
-            {/* 4. Transmittal Letter */}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={documentType === 'transmittal'}
-              onClick={() => setDocumentType('transmittal')}
-              className={`inline-flex min-h-11 shrink-0 items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded-lg transition cursor-pointer border ${
-                documentType === 'transmittal'
-                  ? 'bg-blue-50 border-blue-500 text-blue-800 font-bold shadow-2xs'
-                  : 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50'
-              }`}
-            >
-              <Send className="w-3.5 h-3.5 text-blue-600" />
-              <span>Transmittal Letter</span>
-            </button>
-
-            {/* 5. Raisers Directory */}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={documentType === 'directory'}
-              onClick={() => setDocumentType('directory')}
-              className={`inline-flex min-h-11 shrink-0 items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded-lg transition cursor-pointer border ${
-                documentType === 'directory'
-                  ? 'bg-blue-50 border-blue-500 text-blue-800 font-bold shadow-2xs'
-                  : 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50'
-              }`}
-            >
-              <BookOpen className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Raisers Directory</span>
-            </button>
-
-            {/* 6. Biosecurity & ASF Report */}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={documentType === 'biosecurity_report'}
-              onClick={() => setDocumentType('biosecurity_report')}
-              className={`inline-flex min-h-11 shrink-0 items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded-lg transition cursor-pointer border ${
-                documentType === 'biosecurity_report'
-                  ? 'bg-blue-50 border-blue-500 text-blue-800 font-bold shadow-2xs'
-                  : 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50'
-              }`}
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-purple-600" />
-              <span>Biosecurity Report</span>
-            </button>
-
-            {/* 7. Official Reports */}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={documentType === 'official_reports'}
-              onClick={() => setDocumentType('official_reports')}
-              className={`inline-flex min-h-11 shrink-0 items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded-lg transition cursor-pointer border ${
-                documentType === 'official_reports'
-                  ? 'bg-emerald-700 border-emerald-700 text-white font-bold shadow-xs'
-                  : 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50'
-              }`}
-            >
-              <FileText className="w-3.5 h-3.5" />
-              <span>Official Reports ({officialReportRecords.length})</span>
-            </button>
-          </div>
+          </label>
 
           {/* Right Tools: Columns Picker & Reset */}
           <div className="flex items-center gap-2 relative">
@@ -2133,7 +2044,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
           </section>
           <DocumentExportBar
             title="Masterlist of registered swine raisers"
-            subtitle={`${filteredSwineList.length} registered swine • prints on ${MASTERLIST_PAPER_LABELS[paperSize]}, ${orientation}, ${MASTERLIST_MARGINS[margins].label.toLowerCase()} margins`}
+            subtitle={`${filteredSwineList.length} registered swine in ${masterlistRows.length} rows • prints on ${MASTERLIST_PAPER_LABELS[paperSize]}, ${orientation}, ${MASTERLIST_MARGINS[margins].label.toLowerCase()} margins`}
             count={filteredSwineList.length}
             onPrint={() => {
               try { printDocument('masterlist', masterlistPageCss, MASTERLIST_MARGINS[margins].css); }
@@ -2215,8 +2126,8 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredSwineList.map((swine, idx) => (
-                    <tr key={swine.id} className={idx % 2 === 1 ? 'bg-slate-50/50' : 'bg-white'}>
+                  {masterlistRows.map(({ key: rowKey, record: swine, heads }, idx) => (
+                    <tr key={rowKey} className={idx % 2 === 1 ? 'bg-slate-50/50' : 'bg-white'}>
                       <td className="border border-stone-300 p-2 text-stone-500 font-mono text-center">
                         {idx + 1}
                       </td>
@@ -2246,13 +2157,16 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
                         </td>
                       )}
                       {isColVisible('heads') && (
-                        <td className="border border-stone-300 p-2 text-center font-bold">1</td>
+                        <td className="border border-stone-300 p-2 text-center font-bold">{heads}</td>
                       )}
                       {isColVisible('breed') && (
                         <td className="border border-stone-300 p-2">{swine.breed || '—'}</td>
                       )}
                       {isColVisible('weight') && (
-                        <td className="border border-stone-300 p-2 text-center">{swine.weightKg ?? '—'}</td>
+                        <td className="border border-stone-300 p-2 text-center">
+                          {swine.weightKg ?? '—'}
+                          {heads > 1 && swine.weightKg != null && <span className="block text-[9px] font-semibold text-stone-500">each</span>}
+                        </td>
                       )}
                       {isColVisible('farmType') && (
                         <td className="border border-stone-300 p-2 uppercase text-[10px] font-semibold">
