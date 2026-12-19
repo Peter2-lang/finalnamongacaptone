@@ -78,6 +78,8 @@ import {
   normalizeRegistrySchema,
   RECORD_CARD_FIELD_IDS,
   RECORD_SUMMARY_FIELD_IDS,
+  recordPrintColumns,
+  recordTableExtraColumns,
 } from '../../utils/registryFieldUtils';
 import { printDocument } from '../../utils/printUtils';
 import { downloadElementAsPdf } from '../../utils/pdfUtils';
@@ -1599,13 +1601,15 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
     'fld_farm_classification'
   ]), []);
 
-  const customDynamicColumns = useMemo(() => {
-    return displayedActiveFields.filter(item => {
-      const k = item.fieldKey.toLowerCase();
-      const id = item.field.id.toLowerCase();
-      return !standardFieldKeys.has(k) && !standardFieldIds.has(id);
-    });
-  }, [displayedActiveFields, standardFieldKeys, standardFieldIds]);
+  // Extra columns only for fields that no fixed column already shows (no Breed/Sex/contact/ready twice).
+  const customDynamicColumns = useMemo(() => recordTableExtraColumns(displayedActiveFields).filter(item => {
+    const k = item.fieldKey.toLowerCase();
+    const id = item.field.id.toLowerCase();
+    return !standardFieldKeys.has(k) && !standardFieldIds.has(id);
+  }), [displayedActiveFields, standardFieldKeys, standardFieldIds]);
+  // The column chooser lists only the columns it can actually show or hide.
+  const configurableColumns = useMemo(() => recordTableExtraColumns(activeFields), [activeFields]);
+  const printableFields = useMemo(() => recordPrintColumns(activeFields), [activeFields]);
 
   // Helper Badge Color Renderers
   const getFarmScaleBadge = (scale: FarmScale) => {
@@ -1782,7 +1786,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                 <button
                   type="button"
                   onClick={event => {
-                    setActivePrintColumns(activeFields);
+                    setActivePrintColumns(printableFields);
                     setShowPrintModal(true);
                     event.currentTarget.closest('details')?.removeAttribute('open');
                   }}
@@ -1817,7 +1821,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                   type="button"
                   onClick={event => {
                     const initial: Record<string, boolean> = {};
-                    activeFields.forEach(field => {
+                    printableFields.forEach(field => {
                       initial[field.field.id] = true;
                     });
                     setPrintSelectedColumnIds(initial);
@@ -1881,7 +1885,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2 pt-1 text-xs">
-            {activeFields.map(item => {
+            {configurableColumns.map(item => {
               const isChecked = visibleColumnIds[item.field.id] !== false;
               return (
                 <label
@@ -4362,7 +4366,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
               <span className="font-bold text-stone-700">
                 Selected Columns:{' '}
                 <span className="text-emerald-700 font-extrabold">
-                  {activeFields.filter(f => printSelectedColumnIds[f.field.id]).length}{" "}<InterfaceText source="of" />{" "}{activeFields.length}
+                  {printableFields.filter(f => printSelectedColumnIds[f.field.id]).length}{" "}<InterfaceText source="of" />{" "}{printableFields.length}
                 </span>
               </span>
               <div className="flex items-center gap-2">
@@ -4370,7 +4374,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                   type="button"
                   onClick={() => {
                     const all: Record<string, boolean> = {};
-                    activeFields.forEach(f => {
+                    printableFields.forEach(f => {
                       all[f.field.id] = true;
                     });
                     setPrintSelectedColumnIds(all);
@@ -4392,7 +4396,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
               {formSchema.sections
                 .filter(sec => sec.isActive)
                 .map(sec => {
-                  const secFields = activeFields.filter(f => f.section.id === sec.id);
+                  const secFields = printableFields.filter(f => f.section.id === sec.id);
                   if (secFields.length === 0) return null;
                   return (
                     <div key={sec.id} className="space-y-2">
@@ -4443,7 +4447,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  const selected = activeFields.filter(f => printSelectedColumnIds[f.field.id]);
+                  const selected = printableFields.filter(f => printSelectedColumnIds[f.field.id]);
                   if (selected.length === 0) {
                     setPrintValidationError('Please select at least one column to print.');
                     return;
@@ -4456,7 +4460,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
               >
                 <Printer className="w-4 h-4" />
                 <span>
-                  Print Selected ({activeFields.filter(f => printSelectedColumnIds[f.field.id]).length})
+                  Print Selected ({printableFields.filter(f => printSelectedColumnIds[f.field.id]).length})
                 </span>
               </button>
             </div>
