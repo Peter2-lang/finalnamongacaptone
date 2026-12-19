@@ -711,3 +711,9 @@ body {
 /* Wide tables: hide the in-table horizontal bar; StickyScrollX draws an always-visible bar pinned to the screen bottom. */
 .sticky-scroll-x-content { scrollbar-width: none; }
 .sticky-scroll-x-content::-webkit-scrollbar { display: none; }
+
+/* Masterlist row density (screen and print). */
+.masterlist-table[data-density="compact"] :is(th, td) { padding: 2px 4px !important; font-size: 9px !important; line-height: 1.2; }
+.masterlist-table[data-density="standard"] :is(th, td) { padding: 5px 6px !important; font-size: 10.5px !important; line-height: 1.3; }
+.masterlist-table[data-density="spacious"] :is(th, td) { padding: 9px 8px !important; font-size: 12px !important; line-height: 1.45; }
+

@@ -233,6 +233,27 @@ export type Orientation = 'landscape' | 'portrait';
 export type MarginsSetting = 'normal' | 'compact' | 'wide';
 export type DensitySetting = 'compact' | 'standard' | 'spacious';
 
+/** Cropping seasons around today (Dry: Jan–May, Wet: Jun–Dec), newest first; `current` is today's. */
+export function masterlistSeasonOptions(today: Date) {
+  const year = today.getFullYear();
+  const label = (wet: boolean, y: number) => wet ? `Wet Season (WS) ${y} (June – Dec)` : `Dry Season (DS) ${y} (Jan – May)`;
+  const all = [label(false, year + 1), label(true, year), label(false, year), label(true, year - 1), label(false, year - 1)];
+  return { all, current: label(today.getMonth() >= 5, year) };
+}
+
+export const MASTERLIST_MARGINS: Record<MarginsSetting, { label: string; css: string; mm: number }> = {
+  normal: { label: 'Normal (0.5")', css: '0.5in', mm: 12.7 },
+  compact: { label: 'Narrow (0.25")', css: '0.25in', mm: 6.35 },
+  wide: { label: 'Wide (1")', css: '1in', mm: 25.4 },
+};
+
+const MASTERLIST_PAPER_LABELS: Record<PaperSize, string> = {
+  folio: 'Folio (8.5" × 13" – PH Std)',
+  letter: 'Letter (8.5" × 11")',
+  a4: 'A4 (8.27" × 11.69")',
+  legal: 'Legal (8.5" × 14")',
+};
+
 interface ColumnConfig {
   key: string;
   label: string;
@@ -283,11 +304,13 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
   const [reportDateTo, setReportDateTo] = usePagePreference(preferenceOwner,'certificates','reportDateTo',new Date().toISOString().substring(0, 10),dateFilter);
   const [isExportingReportPdf, setIsExportingReportPdf] = useState(false);
   const officialReportPrintRef = useRef<HTMLDivElement>(null);
-  const [croppingSeason, setCroppingSeason] = useState<string>('Wet Season (WS) 2026 (June – Dec)');
-  const [paperSize, setPaperSize] = useState<PaperSize>('letter');
-  const [orientation, setOrientation] = useState<Orientation>('portrait');
-  const [margins, setMargins] = useState<MarginsSetting>('normal');
-  const [density, setDensity] = useState<DensitySetting>('standard');
+  const croppingSeasonOptions = useMemo(() => masterlistSeasonOptions(new Date()), []);
+  const [croppingSeason, setCroppingSeason] = usePagePreference(preferenceOwner,'certificates','croppingSeason',croppingSeasonOptions.current,choice(croppingSeasonOptions.all));
+  // Masterlist paper: Philippine standard folio, landscape (13 columns fit) unless changed.
+  const [paperSize, setPaperSize] = usePagePreference<PaperSize>(preferenceOwner,'certificates','masterlistPaper','folio',choice(['folio','letter','a4','legal'] as const));
+  const [orientation, setOrientation] = usePagePreference<Orientation>(preferenceOwner,'certificates','masterlistOrientation','landscape',choice(['landscape','portrait'] as const));
+  const [margins, setMargins] = usePagePreference<MarginsSetting>(preferenceOwner,'certificates','masterlistMargins','normal',choice(['normal','compact','wide'] as const));
+  const [density, setDensity] = usePagePreference<DensitySetting>(preferenceOwner,'certificates','masterlistDensity','standard',choice(['compact','standard','spacious'] as const));
 
   // Masterlist Column Visibility Controls
   const [isColumnPickerOpen, setIsColumnPickerOpen] = useState(false);
@@ -558,12 +581,30 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
     return col ? col.visible : true;
   };
 
+  // Barangays with their record counts, for the scope picker (focal users see only their barangay).
+  const masterlistBarangayOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const record of swineList) {
+      const name = (record.barangay || '').trim();
+      if (!name) continue;
+      if (!isUserAdmin && userAssignedBarangay && name.toLowerCase() !== userAssignedBarangay.toLowerCase()) continue;
+      counts.set(name, (counts.get(name) || 0) + 1);
+    }
+    for (const barangay of barangays || []) {
+      const name = (barangay.name || '').trim();
+      if (!name || [...counts.keys()].some(key => key.toLowerCase() === name.toLowerCase())) continue;
+      if (!isUserAdmin && userAssignedBarangay && name.toLowerCase() !== userAssignedBarangay.toLowerCase()) continue;
+      counts.set(name, 0);
+    }
+    return [...counts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [swineList, barangays, isUserAdmin, userAssignedBarangay]);
+
   // Reset Filters to pristine defaults
   const handleResetFilters = () => {
     setSelectedBarangayScope('all');
-    setCroppingSeason('Wet Season (WS) 2026 (June – Dec)');
-    setPaperSize('letter');
-    setOrientation('portrait');
+    setCroppingSeason(croppingSeasonOptions.current);
+    setPaperSize('folio');
+    setOrientation('landscape');
     setMargins('normal');
     setDensity('standard');
     setColumns(prev =>
@@ -906,7 +947,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
     key: string,
     element: HTMLElement | null,
     fileName: string,
-    options: { format?: 'a4' | 'letter' | 'legal' | [number, number]; orientation?: 'portrait' | 'landscape' } = {},
+    options: { format?: 'a4' | 'letter' | 'legal' | [number, number]; orientation?: 'portrait' | 'landscape'; marginMm?: number } = {},
   ) => {
     if (!element) {
       setExportNotice('This document is not available for PDF export.');
@@ -916,7 +957,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
     setExportNotice('Generating PDF…');
     try {
       await downloadElementAsPdf(element, `${fileName}-${new Date().toLocaleDateString('en-CA')}.pdf`, {
-        format: options.format || 'letter', orientation: options.orientation || 'portrait', marginMm: 8,
+        format: options.format || 'letter', orientation: options.orientation || 'portrait', marginMm: options.marginMm ?? 8,
       });
       setExportNotice('PDF downloaded.');
       setTimeout(() => setExportNotice(null), 3000);
@@ -2037,15 +2078,68 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
         {/* ========================================================================= */}
         {documentType === 'masterlist' && (
           <div className="space-y-4">
+          <section aria-label="Masterlist settings" className="no-print grid grid-cols-1 gap-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-2xs sm:grid-cols-2 lg:grid-cols-3">
+            <label className="space-y-1 text-[10px] font-black uppercase tracking-wide text-stone-500">
+              <span>Barangay scope</span>
+              <select
+                value={selectedBarangayScope}
+                disabled={!isUserAdmin && Boolean(userAssignedBarangay)}
+                onChange={event => setSelectedBarangayScope(event.target.value)}
+                className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-bold normal-case text-slate-900 disabled:bg-stone-100"
+              >
+                {(isUserAdmin || !userAssignedBarangay) && <option value="all">All barangays ({swineList.length} records)</option>}
+                {masterlistBarangayOptions.map(option => (
+                  <option key={option.name} value={option.name}>Brgy. {option.name} ({option.count} records)</option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1 text-[10px] font-black uppercase tracking-wide text-stone-500">
+              <span>Cropping season</span>
+              <select value={croppingSeason} onChange={event => setCroppingSeason(event.target.value)} className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-bold normal-case text-slate-900">
+                {croppingSeasonOptions.all.map(season => <option key={season} value={season}>{season}</option>)}
+              </select>
+            </label>
+            <label className="space-y-1 text-[10px] font-black uppercase tracking-wide text-stone-500">
+              <span>Paper size</span>
+              <select value={paperSize} onChange={event => setPaperSize(event.target.value as PaperSize)} className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-bold normal-case text-slate-900">
+                {(Object.keys(MASTERLIST_PAPER_LABELS) as PaperSize[]).map(size => <option key={size} value={size}>{MASTERLIST_PAPER_LABELS[size]}</option>)}
+              </select>
+            </label>
+            <label className="space-y-1 text-[10px] font-black uppercase tracking-wide text-stone-500">
+              <span>Orientation</span>
+              <select value={orientation} onChange={event => setOrientation(event.target.value as Orientation)} className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-bold normal-case text-slate-900">
+                <option value="landscape">Landscape</option>
+                <option value="portrait">Portrait</option>
+              </select>
+            </label>
+            <div className="space-y-1 text-[10px] font-black uppercase tracking-wide text-stone-500 sm:col-span-2 lg:col-span-1">
+              <span>Margins &amp; density</span>
+              <div className="grid grid-cols-2 gap-2">
+                <select aria-label="Margins" value={margins} onChange={event => setMargins(event.target.value as MarginsSetting)} className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-bold normal-case text-slate-900">
+                  {(Object.keys(MASTERLIST_MARGINS) as MarginsSetting[]).map(key => <option key={key} value={key}>{MASTERLIST_MARGINS[key].label}</option>)}
+                </select>
+                <select aria-label="Row density" value={density} onChange={event => setDensity(event.target.value as DensitySetting)} className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-bold normal-case text-slate-900">
+                  <option value="compact">Compact</option>
+                  <option value="standard">Standard</option>
+                  <option value="spacious">Spacious</option>
+                </select>
+              </div>
+            </div>
+            <div className="flex items-end">
+              <button type="button" onClick={handleResetFilters} className="w-full rounded-xl border border-stone-300 bg-stone-50 px-3 py-2 text-xs font-bold text-stone-700 hover:bg-stone-100 cursor-pointer">
+                Reset settings
+              </button>
+            </div>
+          </section>
           <DocumentExportBar
             title="Masterlist of registered swine raisers"
-            subtitle={`${filteredSwineList.length} registered swine • prints on ${paperSize.toUpperCase()} ${orientation}`}
+            subtitle={`${filteredSwineList.length} registered swine • prints on ${MASTERLIST_PAPER_LABELS[paperSize]}, ${orientation}, ${MASTERLIST_MARGINS[margins].label.toLowerCase()} margins`}
             count={filteredSwineList.length}
             onPrint={() => {
-              try { printDocument('masterlist', masterlistPageCss); }
+              try { printDocument('masterlist', masterlistPageCss, MASTERLIST_MARGINS[margins].css); }
               catch (error) { setExportNotice(error instanceof Error ? error.message : 'Unable to open the browser print dialog.'); }
             }}
-            onDownloadPdf={() => downloadTabPdf('masterlist', printableReportRef.current, `DA-Hinunangan-Masterlist-${scopeLabel}`, { format: masterlistPdfFormat, orientation })}
+            onDownloadPdf={() => downloadTabPdf('masterlist', printableReportRef.current, `DA-Hinunangan-Masterlist-${scopeLabel}`, { format: masterlistPdfFormat, orientation, marginMm: MASTERLIST_MARGINS[margins].mm })}
             onExportCsv={handleExportCsv}
             isGeneratingPdf={exportingTab === 'masterlist'}
             emptyHint="No registered swine match the current filters."
@@ -2104,7 +2198,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
 
             {/* Table */}
             <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left border-collapse border border-stone-300">
+              <table data-density={density} className="masterlist-table w-full text-xs text-left border-collapse border border-stone-300">
                 <thead>
                   <tr className="bg-slate-100 border-b border-stone-300 text-slate-800 font-black uppercase text-[10px]">
                     <th className="border border-stone-300 p-2">#</th>

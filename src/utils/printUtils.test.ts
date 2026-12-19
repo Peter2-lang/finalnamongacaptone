@@ -19,3 +19,8 @@ test("certificates print on the template's own paper with no margin", () => {
   assert.deepEqual(resolvePageSetup('certificate', undefined, ['certificate-page-letter-portrait']), { size: 'letter portrait', margin: '0' });
   assert.deepEqual(resolvePageSetup('certificate', undefined, []), { size: 'A4 portrait', margin: '0' });
 });
+
+test('a chosen margin is used when it is a plain length; anything else keeps the default', () => {
+  assert.deepEqual(resolvePageSetup('masterlist', '13in 8.5in', [], '0.25in'), { size: '13in 8.5in', margin: '0.25in' });
+  assert.deepEqual(resolvePageSetup('masterlist', undefined, [], '1in; color:red'), { size: 'legal landscape', margin: '8mm' });
+});
