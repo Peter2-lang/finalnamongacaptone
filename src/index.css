@@ -437,14 +437,16 @@ body {
     padding: 0 !important;
   }
 
-  /* Records report: each sheet is one printed page (legal landscape, 8 mm margins). */
+  /* Records report: each sheet is one printed page of the chosen paper. */
   [data-print-document="registry-report"] > * + * { margin-top: 0 !important; }
   [data-print-document="registry-report"] .report-sheet {
     box-shadow: none !important;
     max-width: none !important;
     margin: 0 !important;
     padding: 0 !important;
-    min-height: calc(8.5in - 16mm - 2px);
+    width: auto !important;
+    /* one printed page: the chosen paper's height minus its margins (set on each sheet) */
+    min-height: calc(var(--sheet-content-h, 7.87in) - 2px) !important;
     break-after: page;
     page-break-after: always;
   }

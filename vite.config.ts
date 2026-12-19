@@ -34,6 +34,10 @@ export default defineConfig(({ mode }) => {
             '**/pdf-*.js',
             '**/pdf.worker*',
             '**/vendor-xlsx-*.js',
+            // Word / Excel report export libraries load only when a report is exported.
+            '**/exceljs*.js',
+            '**/docx*.js',
+            '**/reportExport-*.js',
             '**/vendor-charts-*.js',
             '**/hinunanganBoundariesGeoJSON-*.js',
             '**/ManageLandingPage-*.js',

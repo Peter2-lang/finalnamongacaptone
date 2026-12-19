@@ -1,8 +1,12 @@
 import { logExportEvent } from '../../services/activityLogApi';
 import { PrintLogoRow, PrintLogoSlot } from '../common/PrintLogos';
 import { PrintLogoManager } from '../common/PrintLogoManager';
+import { ReportWorkspace } from '../reports/ReportWorkspace';
+import { usePrintLogos } from '../../hooks/usePrintLogos';
+import { orderedEnabledLogos } from '../../utils/printLogos';
+import type { ReportColumnDef, ReportRow } from '../../utils/reportDraft';
 import {usePagePreference,text,dateFilter,choice} from '../../hooks/usePagePreference';
-import { countDistinctRaisers, groupMasterlistRows } from '../../utils/masterlistGrouping';
+import { groupMasterlistRows } from '../../utils/masterlistGrouping';
 import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
@@ -242,18 +246,6 @@ export function masterlistSeasonOptions(today: Date) {
   return { all, current: label(today.getMonth() >= 5, year) };
 }
 
-export const MASTERLIST_MARGINS: Record<MarginsSetting, { label: string; css: string; mm: number }> = {
-  normal: { label: 'Normal (0.5")', css: '0.5in', mm: 12.7 },
-  compact: { label: 'Narrow (0.25")', css: '0.25in', mm: 6.35 },
-  wide: { label: 'Wide (1")', css: '1in', mm: 25.4 },
-};
-
-const MASTERLIST_PAPER_LABELS: Record<PaperSize, string> = {
-  folio: 'Folio (8.5" × 13" – PH Std)',
-  letter: 'Letter (8.5" × 11")',
-  a4: 'A4 (8.27" × 11.69")',
-  legal: 'Legal (8.5" × 14")',
-};
 
 interface ColumnConfig {
   key: string;
@@ -303,35 +295,10 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
   const [reportCertTypeFilter, setReportCertTypeFilter] = usePagePreference(preferenceOwner,'certificates','reportCertTypeFilter','all',text);
   const [reportDateFrom, setReportDateFrom] = usePagePreference(preferenceOwner,'certificates','reportDateFrom',`${new Date().getFullYear()}-01-01`,dateFilter);
   const [reportDateTo, setReportDateTo] = usePagePreference(preferenceOwner,'certificates','reportDateTo',new Date().toISOString().substring(0, 10),dateFilter);
-  const [isExportingReportPdf, setIsExportingReportPdf] = useState(false);
-  const officialReportPrintRef = useRef<HTMLDivElement>(null);
   const croppingSeasonOptions = useMemo(() => masterlistSeasonOptions(new Date()), []);
   const [croppingSeason, setCroppingSeason] = usePagePreference(preferenceOwner,'certificates','croppingSeason',croppingSeasonOptions.current,choice(croppingSeasonOptions.all));
-  // Masterlist paper: Philippine standard folio, landscape (13 columns fit) unless changed.
-  const [paperSize, setPaperSize] = usePagePreference<PaperSize>(preferenceOwner,'certificates','masterlistPaper','folio',choice(['folio','letter','a4','legal'] as const));
-  const [orientation, setOrientation] = usePagePreference<Orientation>(preferenceOwner,'certificates','masterlistOrientation','landscape',choice(['landscape','portrait'] as const));
-  const [margins, setMargins] = usePagePreference<MarginsSetting>(preferenceOwner,'certificates','masterlistMargins','normal',choice(['normal','compact','wide'] as const));
-  const [density, setDensity] = usePagePreference<DensitySetting>(preferenceOwner,'certificates','masterlistDensity','standard',choice(['compact','standard','spacious'] as const));
 
   // Masterlist Column Visibility Controls
-  const [isColumnPickerOpen, setIsColumnPickerOpen] = useState(false);
-  const [columns, setColumns] = useState<ColumnConfig[]>([
-    { key: 'name', label: 'Farmer Name (Family, Given, Middle)', visible: true },
-    { key: 'address', label: 'Residential Address', visible: true },
-    { key: 'birthday', label: 'Farmer Birthday', visible: false },
-    { key: 'swineDob', label: 'Date of Birth', visible: true },
-    { key: 'swineAge', label: 'Age at Report Date', visible: true },
-    { key: 'farmLocation', label: 'Farm Location / Sitio', visible: true },
-    { key: 'coordinates', label: 'GPS Coordinates (Lat/Lng)', visible: true },
-    { key: 'heads', label: 'Swine Heads', visible: true },
-    { key: 'breed', label: 'Breed / Commodity', visible: true },
-    { key: 'weight', label: 'Total Weight (kg)', visible: true },
-    { key: 'farmType', label: 'Farm Scale', visible: true },
-    { key: 'biosecurity', label: 'Biosecurity Status', visible: true },
-    { key: 'earTag', label: 'Ear Tag ID', visible: false },
-    { key: 'regDate', label: 'Date Registered', visible: false },
-  ]);
-
   // Signatory & Official Customization Modal State
   const [isSignatoryModalOpen, setIsSignatoryModalOpen] = useState(false);
   const [preparedByName, setPreparedByName] = useState('ROB PETER E. MADAJE');
@@ -464,9 +431,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
   const [exportNotice, setExportNotice] = useState<string | null>(null);
 
   const printableReportRef = useRef<HTMLDivElement>(null);
-  const biosecurityReportRef = useRef<HTMLDivElement>(null);
   const archiveReportRef = useRef<HTMLDivElement>(null);
-  const directoryReportRef = useRef<HTMLDivElement>(null);
   const [exportingTab, setExportingTab] = useState<string | null>(null);
 
   useEffect(() => {
@@ -538,21 +503,8 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
 
   // Aggregate Stats
   // Same raiser typed differently ("VERGIE A. TAMPOS" / "Vergie A Tampos") counts once.
-  const totalRaisersCount = useMemo(() => countDistinctRaisers(filteredSwineList), [filteredSwineList]);
   // Identical swine of one raiser become one masterlist row with a head count.
   const masterlistRows = useMemo(() => groupMasterlistRows(filteredSwineList), [filteredSwineList]);
-
-  const totalSwineHeads = useMemo(() => {
-    return filteredSwineList.length;
-  }, [filteredSwineList]);
-
-  const totalWeightKg = useMemo(() => {
-    return filteredSwineList.reduce((sum, s) => sum + (Number(s.weightKg) || 0), 0);
-  }, [filteredSwineList]);
-
-  const greenZoneCount = useMemo(() => {
-    return filteredSwineList.filter(s => s.biosecurityStatus === 'COMPLIANT').length;
-  }, [filteredSwineList]);
 
   // Filtered Archive
   const filteredArchive = useMemo(() => {
@@ -568,19 +520,6 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
     );
   }, [issuedCertificates, archiveSearchQuery]);
 
-  // Column toggle helper
-  const toggleColumn = (key: string) => {
-    setColumns(prev =>
-      prev.map(c => (c.key === key ? { ...c, visible: !c.visible } : c))
-    );
-  };
-
-  const visibleColumnsCount = columns.filter(c => c.visible).length;
-
-  const isColVisible = (key: string) => {
-    const col = columns.find(c => c.key === key);
-    return col ? col.visible : true;
-  };
 
 
   // Barangays with their record counts, for the scope picker (focal users see only their barangay).
@@ -601,17 +540,11 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
     return [...counts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name));
   }, [swineList, barangays, isUserAdmin, userAssignedBarangay]);
 
-  // Reset Filters to pristine defaults
+
+  // Reset the scope and season filters (each report keeps its own paper, column and row settings).
   const handleResetFilters = () => {
-    setSelectedBarangayScope('all');
+    setSelectedBarangayScope(!isUserAdmin && userAssignedBarangay ? userAssignedBarangay : 'all');
     setCroppingSeason(croppingSeasonOptions.current);
-    setPaperSize('folio');
-    setOrientation('landscape');
-    setMargins('normal');
-    setDensity('standard');
-    setColumns(prev =>
-      prev.map(c => ({ ...c, visible: c.key !== 'earTag' && c.key !== 'regDate' }))
-    );
   };
 
   // Switch format template (supports dynamic template IDs and legacy styles)
@@ -680,73 +613,6 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
   };
 
   // Export CSV Data
-  const handleExportCsv = () => {
-    const headers = [
-      'Family Name',
-      'Given Name',
-      'Middle Name',
-      'Barangay',
-      'Municipality',
-      'Province',
-      'Farmer Birthday',
-      'Swine Date of Birth',
-      'Age at Report Date',
-      'Farm Location',
-      'Latitude',
-      'Longitude',
-      'Head Count',
-      'Breed',
-      'Weight (kg)',
-      'Farm Scale',
-      'Biosecurity Status',
-      'Ear Tag ID',
-    ];
-
-    const rows = masterlistRows.map(({ record: s, records: groupRecords, heads }) => {
-      const { familyName, givenName, middleName } = parseFullName(s.farmerName);
-      const bday = getFarmerBirthday(s);
-      const dobVal = s.birthDate || s.dateOfBirth || s.date_of_birth || s.dob;
-      const dobFormatted = formatDobDisplay(dobVal);
-      const ageAtReport = calculateSwineAge(dobVal, reportDateTo || undefined).display;
-      return [
-        familyName,
-        givenName,
-        middleName,
-        s.barangay || '—',
-        'Hinunangan',
-        'Southern Leyte',
-        bday,
-        dobFormatted,
-        ageAtReport,
-        s.farmName || s.farmerAddress || '—',
-        s.latitude,
-        s.longitude,
-        heads,
-        s.breed || '—',
-        s.weightKg,
-        s.farmScale || s.farmType || '—',
-        s.biosecurityStatus || '—',
-        groupRecords.map(record => record.earTagNo || record.pigIdTag).filter(Boolean).join('; ') || '—',
-      ].map(toCsvCell).join(',');
-    });
-
-    const csvContent = [headers.join(','), ...rows].join('\n');
-    logExportEvent('certificates', 'csv', rows.length);
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute(
-      'download',
-      `DA-Hinunangan-Swine-Registry-Masterlist-${selectedBarangayScope}-${Date.now()}.csv`
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
-    setExportNotice('CSV dataset exported successfully!');
-    setTimeout(() => setExportNotice(null), 3000);
-  };
 
   const handleCertificateIssuedFromModal = (cert: IssuedCertificate, printNow = false) => {
     setIssuedCertificates(previous => [cert, ...previous.filter(item => item.id !== cert.id)]);
@@ -839,121 +705,164 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
     { value: 'official_reports', label: `Official Reports (${officialReportRecords.length})` },
   ];
 
-  const reportTotalHeads = useMemo(() => {
-    return officialReportRecords.reduce((sum, c) => sum + (Number(c.numberOfHeads) || 0), 0);
-  }, [officialReportRecords]);
+  const printLogos = usePrintLogos();
+  const exportLogos = useMemo(() => orderedEnabledLogos(printLogos).map(logo => ({ imageUrl: logo.imageUrl, position: logo.position })), [printLogos]);
+  const reportStorageScope = preferenceOwner.replace(/[^A-Za-z0-9_-]+/g, '_');
+  const reportSignatories = useMemo(() => [
+    { role: 'Prepared by:', name: preparedByName, title: preparedByTitle },
+    { role: 'Verified by:', name: verifiedByName, title: verifiedByTitle },
+    { role: 'Approved by:', name: approvedByName, title: approvedByTitle },
+  ], [preparedByName, preparedByTitle, verifiedByName, verifiedByTitle, approvedByName, approvedByTitle]);
+  const officeHeaderLines = useMemo(() => [
+    'Republic of the Philippines • Province of Southern Leyte',
+    'Municipality of Hinunangan',
+    'Office of the Municipal Agriculturist',
+  ], []);
 
-  const reportTotalAmount = useMemo(() => {
-    return officialReportRecords.reduce((sum, c) => sum + (Number(c.amountPaid) || 0), 0);
-  }, [officialReportRecords]);
-
-  const handleExportOfficialReportCSV = () => {
-    const headers = [
-      '#',
-      'Certificate No.',
-      'Date Issued',
-      'Certificate Type',
-      'Hog Raiser / Farmer',
-      'Barangay',
-      'Swine Heads',
-      'Buyer / Recipient',
-      'Destination',
-      'O.R. Number',
-      'Amount Paid (PHP)',
-      'Authorized Signatory',
-      'Status',
+  // Official report: every column can be switched on/off; rows can be edited for the report only.
+  const officialReportColumns = useMemo<ReportColumnDef[]>(() => [
+    { key: 'certificateNo', label: 'Certificate No.', weight: 14, bold: true, mono: true },
+    { key: 'issueDate', label: 'Date Issued', weight: 10, align: 'center' },
+    { key: 'certificateType', label: 'Certificate Type', weight: 16 },
+    { key: 'farmerName', label: 'Hog Raiser / Farmer', weight: 20, bold: true, uppercase: true },
+    { key: 'barangay', label: 'Barangay', weight: 11 },
+    { key: 'heads', label: 'Heads', weight: 5, align: 'center', numeric: true },
+    { key: 'buyer', label: 'Buyer / Recipient', weight: 16 },
+    { key: 'destination', label: 'Destination', weight: 13 },
+    { key: 'orNumber', label: 'O.R. No.', weight: 9, mono: true },
+    { key: 'amount', label: 'Fee (PHP)', weight: 9, align: 'right', numeric: true },
+    { key: 'signatory', label: 'Authorized Signatory', weight: 15 },
+    { key: 'status', label: 'Status', weight: 8, defaultHidden: true },
+  ], []);
+  const officialReportRows = useMemo<ReportRow[]>(() => officialReportRecords.map((cert, index) => ({
+    id: String(cert.id || cert.certificateNo || `row-${index}`),
+    cells: {
+      certificateNo: cert.certificateNo || '',
+      issueDate: cert.issueDate || '',
+      certificateType: cert.certificateType || '',
+      farmerName: cert.farmerName || '',
+      barangay: cert.farmerBarangay || cert.issuingBarangay || '',
+      heads: cert.numberOfHeads == null ? '' : String(cert.numberOfHeads),
+      buyer: cert.buyerName || '',
+      destination: cert.destinationBarangay || cert.destinationMunicipality || '',
+      orNumber: cert.orNumber || '',
+      amount: cert.amountPaid == null ? '' : Number(cert.amountPaid).toFixed(2),
+      signatory: cert.punongBarangay || cert.authorizedBy || '',
+      status: cert.status || '',
+    },
+  })), [officialReportRecords]);
+  const officialReportSummary = useCallback((rows: ReportRow[]) => {
+    const sum = (key: string) => rows.reduce((total, row) => total + (Number(String(row.cells[key] || '').replace(/[^0-9.-]/g, '')) || 0), 0);
+    return [
+      { label: 'Certificates issued', value: rows.length.toLocaleString('en-US') },
+      { label: 'Swine heads cleared', value: sum('heads').toLocaleString('en-US') },
+      { label: 'Fees collected', value: `₱${sum('amount').toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` },
+      { label: 'Jurisdiction', value: isUserAdmin ? 'Municipal scope' : `Brgy. ${userAssignedBarangay}` },
     ];
+  }, [isUserAdmin, userAssignedBarangay]);
+  const officialReportScopeText = `Scope: ${reportBarangayFilter === 'all' ? 'All municipal barangays' : `Barangay ${reportBarangayFilter}`} • Period: ${reportDateFrom || 'start'} to ${reportDateTo || 'today'}`;
 
-    const rows = officialReportRecords.map((c, idx) => [
-      idx + 1,
-      c.certificateNo || '—',
-      c.issueDate || '—',
-      c.certificateType || '—',
-      c.farmerName || '—',
-      c.farmerBarangay || c.issuingBarangay || '—',
-      c.numberOfHeads ?? '—',
-      c.buyerName || '—',
-      c.destinationBarangay || c.destinationMunicipality || '—',
-      c.orNumber || '—',
-      c.amountPaid ?? '—',
-      c.punongBarangay || c.authorizedBy || '—',
-      c.status || '—',
-    ].map(toCsvCell));
+  // Masterlist: every listed column can be switched on/off; identical swine are one row with a head count.
+  const masterlistColumns = useMemo<ReportColumnDef[]>(() => [
+    { key: 'name', label: 'Farmer Full Name', weight: 20, bold: true, uppercase: true },
+    { key: 'address', label: 'Barangay', weight: 11 },
+    { key: 'birthday', label: 'Farmer Birthday', weight: 11, defaultHidden: true },
+    { key: 'swineDob', label: 'Date of Birth', weight: 12 },
+    { key: 'swineAge', label: 'Age at Report Date', weight: 13 },
+    { key: 'farmLocation', label: 'Farm Location / Sitio', weight: 14 },
+    { key: 'coordinates', label: 'GPS (Lat, Lng)', weight: 15, mono: true, defaultHidden: true },
+    { key: 'heads', label: 'Heads', weight: 5, align: 'center', numeric: true },
+    { key: 'breed', label: 'Breed', weight: 11 },
+    { key: 'weight', label: 'Total Weight (kg)', weight: 8, align: 'right', numeric: true },
+    { key: 'farmType', label: 'Farm Scale', weight: 9, uppercase: true },
+    { key: 'biosecurity', label: 'Biosecurity', weight: 11 },
+    { key: 'earTag', label: 'Ear Tag ID(s)', weight: 16, mono: true, defaultHidden: true },
+    { key: 'regDate', label: 'Date Registered', weight: 11, defaultHidden: true },
+  ], []);
+  const masterlistReportRows = useMemo<ReportRow[]>(() => masterlistRows.map(({ key, record: swine, records: groupRecords, heads, totalWeightKg: weight }) => {
+    const dob = swine.birthDate || swine.dateOfBirth || swine.date_of_birth || swine.dob;
+    const lat = Number(swine.latitude);
+    const lng = Number(swine.longitude);
+    const extra = swine as typeof swine & { sitio?: string; purok?: string; registeredAt?: string; createdAt?: string };
+    const registered = extra.registeredAt || extra.createdAt || '';
+    return {
+      id: key,
+      cells: {
+        name: swine.farmerName || '',
+        address: swine.barangay || '',
+        birthday: getFarmerBirthday(swine) === '—' ? '' : getFarmerBirthday(swine),
+        swineDob: dob ? formatDobDisplay(dob) : '',
+        swineAge: dob ? calculateSwineAge(dob, reportDateTo || undefined).display : '',
+        farmLocation: extra.sitio || extra.purok || swine.farmName || swine.farmerAddress || '',
+        coordinates: Number.isFinite(lat) && Number.isFinite(lng) && (lat || lng) ? `${lat.toFixed(5)}, ${lng.toFixed(5)}` : '',
+        heads: String(heads),
+        breed: swine.breed || '',
+        weight: weight == null ? '' : String(Math.round(weight * 10) / 10),
+        farmType: swine.farmScale || swine.farmType || '',
+        biosecurity: swine.biosecurityStatus || 'Not recorded',
+        earTag: groupRecords.map(record => record.earTagNo || record.pigIdTag).filter(Boolean).join('; '),
+        regDate: registered ? new Date(registered).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : '',
+      },
+    };
+  }), [masterlistRows, reportDateTo]);
+  const masterlistSummary = useCallback((rows: ReportRow[]) => {
+    const number = (text: string) => Number(String(text || '').replace(/[^0-9.-]/g, '')) || 0;
+    const raisers = new Set(rows.map(row => `${(row.cells.name || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()}|${(row.cells.address || '').toLowerCase()}`).filter(key => !key.startsWith('|'))).size;
+    const heads = rows.reduce((sum, row) => sum + number(row.cells.heads), 0);
+    const biomass = rows.reduce((sum, row) => sum + number(row.cells.weight), 0);
+    const compliant = rows.reduce((sum, row) => sum + (/compliant/i.test(row.cells.biosecurity || '') && !/non/i.test(row.cells.biosecurity || '') ? number(row.cells.heads) : 0), 0);
+    return [
+      { label: 'Total raisers', value: raisers.toLocaleString('en-US') },
+      { label: 'Swine heads', value: heads.toLocaleString('en-US') },
+      { label: 'Estimated biomass', value: `${biomass.toLocaleString('en-US')} kg` },
+      { label: 'Biosecurity rating', value: `${compliant.toLocaleString('en-US')} compliant` },
+    ];
+  }, []);
+  const masterlistScopeText = `Cropping Season: ${croppingSeason} | Barangay Scope: ${selectedBarangayScope === 'all' ? 'All 40 Barangays' : `Barangay ${selectedBarangayScope}`}`;
 
-    const csvContent = [headers.map(toCsvCell).join(','), ...rows].join('\n');
-    logExportEvent('certificates', 'csv', rows.length);
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute(
-      'download',
-      `MAO-Hinunangan-Official-Certificates-Report-${reportBarangayFilter}-${Date.now()}.csv`
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  // Biosecurity & ASF audit (one row per barangay, from saved registry records).
+  const biosecurityColumns = useMemo<ReportColumnDef[]>(() => [
+    { key: 'barangay', label: 'Barangay', weight: 14, bold: true, uppercase: true },
+    { key: 'registered', label: 'Registered Records', weight: 9, align: 'center', numeric: true },
+    { key: 'audited', label: 'Audited Records', weight: 9, align: 'center', numeric: true },
+    { key: 'compliant', label: 'Marked Compliant', weight: 9, align: 'center', numeric: true },
+    { key: 'footbath', label: 'Footbath / Disinfection', weight: 13, align: 'center' },
+    { key: 'setback', label: 'Setback Compliance', weight: 12, align: 'center' },
+    { key: 'zones', label: 'Zoning Classification', weight: 18, align: 'center' },
+  ], []);
+  const biosecurityRows = useMemo<ReportRow[]>(() => biosecurityReportBarangays.map(barangay => {
+    const records = filteredSwineList.filter(record => (record.barangay || '').toLowerCase() === barangay.name.toLowerCase());
+    const audited = records.filter(record => record.biosecurityStatus != null || record.biosecurityScore != null);
+    const footbath = audited.filter(record => record.biosecurity?.footbathInstalled).length;
+    const setback = records.filter(record => typeof record.setbackCompliant === 'boolean');
+    const setbackPass = setback.filter(record => record.setbackCompliant).length;
+    const zoneCounts = records.reduce<Record<string, number>>((counts, record) => {
+      if (record.asfZone) counts[record.asfZone] = (counts[record.asfZone] || 0) + 1;
+      return counts;
+    }, {});
+    return {
+      id: String(barangay.id || barangay.name),
+      cells: {
+        barangay: barangay.name,
+        registered: String(records.length),
+        audited: String(audited.length),
+        compliant: String(records.filter(record => record.biosecurityStatus === 'COMPLIANT').length),
+        footbath: audited.length ? `${footbath}/${audited.length} recorded` : 'Not recorded',
+        setback: setback.length ? `${setbackPass}/${setback.length} pass` : 'Not recorded',
+        zones: Object.entries(zoneCounts).map(([zone, count]) => `${zone} (${count})`).join(', ') || 'Not recorded',
+      },
+    };
+  }), [biosecurityReportBarangays, filteredSwineList]);
+  const biosecuritySummary = useCallback((rows: ReportRow[]) => {
+    const sum = (key: string) => rows.reduce((total, row) => total + (Number(row.cells[key]) || 0), 0);
+    return [
+      { label: 'Barangays', value: rows.length.toLocaleString('en-US') },
+      { label: 'Registered records', value: sum('registered').toLocaleString('en-US') },
+      { label: 'Audited records', value: sum('audited').toLocaleString('en-US') },
+      { label: 'Marked compliant', value: sum('compliant').toLocaleString('en-US') },
+    ];
+  }, []);
 
-    setExportNotice('Official Certificate Report exported to CSV successfully!');
-    setTimeout(() => setExportNotice(null), 3000);
-  };
-
-  const handleExportOfficialReportPdf = async () => {
-    if (officialReportRecords.length === 0) {
-      setExportNotice('No official certificates match the selected filters. Adjust the report filters before exporting.');
-      return;
-    }
-    const element = officialReportPrintRef.current;
-    if (!element) {
-      setExportNotice('The official report is not available for PDF export.');
-      return;
-    }
-    setIsExportingReportPdf(true);
-    setExportNotice('Rendering official report into high-resolution PDF...');
-
-    try {
-      await downloadElementAsPdf(
-        element,
-        `MAO-Official-Certificate-Report-${reportBarangayFilter}-${Date.now()}.pdf`,
-        { format: 'letter', orientation: 'landscape', marginMm: 8 }
-      );
-
-      setExportNotice('Official Certificate Report PDF generated and downloaded!');
-      setTimeout(() => setExportNotice(null), 3500);
-    } catch (err) {
-      setExportNotice(err instanceof Error ? `Official report PDF generation failed: ${err.message}` : 'Official report PDF generation failed.');
-    } finally {
-      setIsExportingReportPdf(false);
-    }
-  };
-
-  const handleExportBiosecurityPdf = async () => {
-    const element = biosecurityReportRef.current;
-    if (!element) {
-      setExportNotice('The biosecurity report is not available for PDF export.');
-      return;
-    }
-    setIsExportingReportPdf(true);
-    try {
-      await downloadElementAsPdf(
-        element,
-        `MAO-Biosecurity-Report-${selectedBarangayScope}-${Date.now()}.pdf`,
-        { format: 'legal', orientation: 'landscape', marginMm: 8 }
-      );
-      setExportNotice('Biosecurity report PDF downloaded successfully.');
-      setTimeout(() => setExportNotice(null), 3500);
-    } catch (error) {
-      setExportNotice(error instanceof Error ? `Biosecurity PDF generation failed: ${error.message}` : 'Biosecurity PDF generation failed.');
-    } finally {
-      setIsExportingReportPdf(false);
-    }
-  };
-
-  // Paper chosen in the masterlist settings, as a CSS @page size and a jsPDF format.
-  const masterlistPageCss = paperSize === 'folio'
-    ? (orientation === 'landscape' ? '13in 8.5in' : '8.5in 13in')
-    : `${paperSize === 'a4' ? 'A4' : paperSize} ${orientation}`;
-  const masterlistPdfFormat: 'a4' | 'letter' | 'legal' | [number, number] = paperSize === 'folio' ? [215.9, 330.2] : paperSize;
 
   const downloadTabPdf = async (
     key: string,
@@ -996,6 +905,24 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
     return [...raisers.values()].sort((a, b) => a.barangay.localeCompare(b.barangay) || a.name.localeCompare(b.name));
   }, [filteredSwineList]);
 
+  // Raisers directory (one row per raiser).
+  const directoryColumns = useMemo<ReportColumnDef[]>(() => [
+    { key: 'name', label: 'Raiser', weight: 22, bold: true, uppercase: true },
+    { key: 'barangay', label: 'Barangay', weight: 12 },
+    { key: 'heads', label: 'Registered Heads', weight: 8, align: 'center', numeric: true },
+    { key: 'ready', label: 'Ready to Sell', weight: 7, align: 'center', numeric: true },
+    { key: 'breeds', label: 'Breeds', weight: 22 },
+  ], []);
+  const directoryRows = useMemo<ReportRow[]>(() => raiserDirectory.map(raiser => ({
+    id: `${raiser.name}|${raiser.barangay}`.toLowerCase(),
+    cells: { name: raiser.name, barangay: raiser.barangay, heads: String(raiser.heads), ready: String(raiser.readyToSell), breeds: [...raiser.breeds].join(', ') },
+  })), [raiserDirectory]);
+  const directorySummary = useCallback((rows: ReportRow[]) => [
+    { label: 'Raisers', value: rows.length.toLocaleString('en-US') },
+    { label: 'Registered heads', value: rows.reduce((sum, row) => sum + (Number(row.cells.heads) || 0), 0).toLocaleString('en-US') },
+    { label: 'Ready to sell', value: rows.reduce((sum, row) => sum + (Number(row.cells.ready) || 0), 0).toLocaleString('en-US') },
+  ], []);
+
   const handleExportArchiveCsv = () => {
     const headers = ['Certificate No.', 'Issue Date', 'Farmer / Raiser', 'Barangay', 'Heads', 'Buyer', 'Destination', 'O.R. Number', 'Amount Paid', 'Issued By'];
     downloadCsv(`Issued-Certificates-${scopeLabel}`, headers, filteredArchive.map(cert => [
@@ -1004,12 +931,6 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
       cert.orNumber || '', cert.amountPaid ?? '', cert.punongBarangay || cert.authorizedBy || '',
     ]));
     logExportEvent('issued-archive', 'csv', filteredArchive.length);
-  };
-
-  const handleExportDirectoryCsv = () => {
-    downloadCsv(`Swine-Raisers-Directory-${scopeLabel}`, ['Raiser', 'Barangay', 'Registered Heads', 'Ready to Sell', 'Breeds'],
-      raiserDirectory.map(raiser => [raiser.name, raiser.barangay, raiser.heads, raiser.readyToSell, [...raiser.breeds].join('; ')]));
-    logExportEvent('raisers-directory', 'csv', raiserDirectory.length);
   };
 
   const handleViewCertificate = (cert: IssuedCertificate) => {
@@ -1172,50 +1093,6 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
               >
                 <ImageIcon className="h-3.5 w-3.5" /> Logos
               </button>
-            )}
-            {documentType === 'masterlist' && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setIsColumnPickerOpen(prev => !prev)}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-700 bg-blue-50/80 hover:bg-blue-100/90 border border-blue-200 px-3 py-1.5 rounded-lg transition cursor-pointer"
-                >
-                  <ColumnsIcon className="w-3.5 h-3.5" />
-                  <span>Columns ({visibleColumnsCount}/{columns.length})</span>
-                  <ChevronDown className="w-3.5 h-3.5 opacity-70" />
-                </button>
-
-                {isColumnPickerOpen && (
-                  <div className="absolute right-0 top-full mt-2 w-64 bg-white border border-stone-200 rounded-2xl p-3 shadow-xl z-50 space-y-2 animate-in fade-in zoom-in-95 duration-150">
-                    <div className="flex items-center justify-between border-b border-stone-100 pb-2">
-                      <span className="text-xs font-bold text-stone-900">Configure Table Columns</span>
-                      <button
-                        type="button"
-                        onClick={() => setIsColumnPickerOpen(false)}
-                        className="p-1 rounded-lg text-stone-400 hover:text-stone-700 cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1 text-xs">
-                      {columns.map(col => (
-                        <label
-                          key={col.key}
-                          className="flex items-center gap-2.5 p-1.5 rounded-lg hover:bg-slate-50 cursor-pointer text-stone-700 select-none"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={col.visible}
-                            onChange={() => toggleColumn(col.key)}
-                            className="rounded text-blue-600 focus:ring-blue-500 w-3.5 h-3.5 cursor-pointer"
-                          />
-                          <span className="text-xs font-medium">{col.label}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </>
             )}
 
             <button
@@ -1670,544 +1547,188 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
         {/* OFFICIAL CERTIFICATE ISSUANCE REPORT GENERATOR */}
         {/* ========================================================================= */}
         {documentType === 'official_reports' && (
-          <div className="space-y-6">
-            {/* Filter and Control Bar */}
-            <div className="bg-white rounded-2xl border border-stone-200 shadow-sm p-6 no-print space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-stone-100 pb-4">
+          <ReportWorkspace
+            reportId="official-report"
+            storageScope={reportStorageScope}
+            title="Official Certificate Issuance & Clearance Summary"
+            subtitle={officialReportScopeText}
+            headerLines={officeHeaderLines}
+            columns={officialReportColumns}
+            rows={officialReportRows}
+            defaultSettings={{ paper: 'folio', orientation: 'landscape', margins: 'normal', density: 'standard' }}
+            fileName={`MAO-Official-Certificate-Report-${reportBarangayFilter}`}
+            canEdit={isUserAdmin || Boolean(userAssignedBarangay)}
+            summary={officialReportSummary}
+            note="OFFICIAL CERTIFICATION: I hereby certify that the above list of issued certificates and swine health clearances is true, accurate, and extracted directly from the verified database of the Municipal Agriculture Office and Barangay Biosecurity Registry of Hinunangan, Southern Leyte."
+            signatories={reportSignatories}
+            logos={exportLogos}
+            emptyText="No official certificates found matching the selected filters."
+            onNotice={message => { setExportNotice(message); setTimeout(() => setExportNotice(null), 3500); }}
+            filters={
+              <div className="space-y-3">
                 <div>
-                  <h2 className="text-lg font-black text-slate-900 flex items-center gap-2">
-                    <FileText className="w-5 h-5 text-emerald-600" />
+                  <h2 className="flex items-center gap-2 text-lg font-black text-slate-900">
+                    <FileText className="h-5 w-5 text-emerald-600" />
                     <span>Official Certificate Issuance Report</span>
                   </h2>
-                  <p className="text-xs text-stone-500">
-                    Filter, audit, compile, and print verified certificate issuance records across Hinunangan.
-                  </p>
+                  <p className="text-xs text-stone-500">Filter, choose columns and paper, edit rows, then print or export (PDF, Word, Excel, CSV).</p>
                 </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => triggerScopedPrint('official-report')}
-                    className="inline-flex items-center gap-2 text-xs font-bold text-slate-800 bg-stone-100 hover:bg-stone-200 border border-stone-300 px-3.5 py-2 rounded-xl transition cursor-pointer"
-                  >
-                    <Printer className="w-4 h-4 text-stone-600" />
-                    <span>Print Report</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleExportOfficialReportCSV}
-                    className="inline-flex items-center gap-2 text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3.5 py-2 rounded-xl transition cursor-pointer"
-                  >
-                    <Download className="w-4 h-4 text-emerald-600" />
-                    <span>Export CSV</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleExportOfficialReportPdf}
-                    disabled={isExportingReportPdf}
-                    className="inline-flex items-center gap-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 px-4 py-2 rounded-xl transition cursor-pointer disabled:opacity-50"
-                  >
-                    <FileCheck className="w-4 h-4" />
-                    <span>{isExportingReportPdf ? 'Generating PDF...' : 'Download Official PDF'}</span>
-                  </button>
-                </div>
-              </div>
-
               {/* Filter Controls Row */}
-              <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                {/* Barangay Filter */}
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                    Barangay Jurisdiction
-                  </label>
-                  {isUserAdmin ? (
+                <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                  {/* Barangay Filter */}
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                      Barangay Jurisdiction
+                    </label>
+                    {isUserAdmin ? (
+                      <select
+                        value={reportBarangayFilter}
+                        onChange={e => setReportBarangayFilter(e.target.value)}
+                        className="w-full px-3 py-2 bg-slate-50 border border-stone-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      >
+                        <option value="all">All 40 Barangays (Municipal Scope)</option>
+                        {HINUNANGAN_BARANGAYS.map(b => (
+                          <option key={b.code} value={b.name}>
+                            {b.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <div className="flex items-center gap-2 px-3 py-2 bg-slate-100 border border-stone-300 rounded-xl text-xs font-semibold text-slate-700 select-none">
+                        <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        <span><InterfaceText source="Barangay" />{" "}{userAssignedBarangay || 'Assigned'} (Locked)</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Certificate Type Filter */}
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5"><InterfaceText source="Certificate Type" /></label>
                     <select
-                      value={reportBarangayFilter}
-                      onChange={e => setReportBarangayFilter(e.target.value)}
+                      value={reportCertTypeFilter}
+                      onChange={e => setReportCertTypeFilter(e.target.value)}
                       className="w-full px-3 py-2 bg-slate-50 border border-stone-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     >
-                      <option value="all">All 40 Barangays (Municipal Scope)</option>
-                      {HINUNANGAN_BARANGAYS.map(b => (
-                        <option key={b.code} value={b.name}>
-                          {b.name}
-                        </option>
-                      ))}
+                      <option value="all">All Certificate Types</option>
+                      <option value="Barangay Certification">Barangay Certification</option>
+                      <option value="Veterinary Health">Veterinary Health Certificate</option>
+                      <option value="Biosecurity">Biosecurity Clearance</option>
+                      <option value="Transit">Transit Permit / Shipping Clearance</option>
                     </select>
-                  ) : (
-                    <div className="flex items-center gap-2 px-3 py-2 bg-slate-100 border border-stone-300 rounded-xl text-xs font-semibold text-slate-700 select-none">
-                      <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                      <span><InterfaceText source="Barangay" />{" "}{userAssignedBarangay || 'Assigned'} (Locked)</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Certificate Type Filter */}
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5"><InterfaceText source="Certificate Type" /></label>
-                  <select
-                    value={reportCertTypeFilter}
-                    onChange={e => setReportCertTypeFilter(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-stone-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  >
-                    <option value="all">All Certificate Types</option>
-                    <option value="Barangay Certification">Barangay Certification</option>
-                    <option value="Veterinary Health">Veterinary Health Certificate</option>
-                    <option value="Biosecurity">Biosecurity Clearance</option>
-                    <option value="Transit">Transit Permit / Shipping Clearance</option>
-                  </select>
-                </div>
-
-                {/* Date From */}
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                    Date From
-                  </label>
-                  <input
-                    type="date"
-                    value={reportDateFrom}
-                    onChange={e => setReportDateFrom(e.target.value)}
-                    className="w-full px-3 py-1.5 bg-slate-50 border border-stone-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
-                </div>
-
-                {/* Date To */}
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                    Date To
-                  </label>
-                  <input
-                    type="date"
-                    value={reportDateTo}
-                    onChange={e => setReportDateTo(e.target.value)}
-                    className="w-full px-3 py-1.5 bg-slate-50 border border-stone-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Printable Document Wrapper */}
-            <div
-              ref={officialReportPrintRef}
-              data-print-document="official-report"
-              className="bg-white rounded-2xl border border-stone-300 p-8 sm:p-12 shadow-sm space-y-8 font-serif"
-            >
-              {/* Official Municipal Header */}
-              <div className="flex items-center justify-between border-b-2 border-slate-900 pb-5">
-                <div className="min-w-20 h-20 shrink-0 flex items-center justify-start">
-                  <PrintLogoSlot position="left" sizeClass="h-18 w-18" fallback={<SealMunicipality className="w-18 h-18" />} />
-                </div>
-
-                <div className="text-center font-sans">
-                  <div className="text-xs font-bold tracking-widest text-slate-600 uppercase"><InterfaceText source="Republic of the Philippines • Province of Southern Leyte" /></div>
-                  <div className="text-lg font-black text-slate-900 uppercase tracking-tight"><InterfaceText source="Municipality of Hinunangan" /></div>
-                  <div className="text-sm font-bold text-emerald-800 uppercase tracking-wider mt-0.5">
-                    Office of the Municipal Agriculturist
-                  </div>
-                  <div className="text-[10px] text-slate-500 italic mt-0.5">
-                    Livestock & Swine Biosecurity Regulatory Services Division
-                  </div>
-                </div>
-
-                <div className="min-w-20 h-20 shrink-0 flex items-center justify-end">
-                  <PrintLogoSlot position="right" sizeClass="h-18 w-18" fallback={<SealDA className="w-18 h-18" />} />
-                </div>
-              </div>
-
-              {/* Report Title & Metadata */}
-              <div className="text-center space-y-1 font-sans">
-                <h3 className="text-xl font-black text-slate-900 uppercase tracking-tight">
-                  Official Certificate Issuance & Clearance Summary
-                </h3>
-                <p className="text-xs text-slate-600">
-                  Statutory audit and master record of authorized swine movement and biosecurity clearances
-                </p>
-                <div className="flex flex-wrap items-center justify-center gap-4 text-[11px] text-slate-500 pt-2">
-                  <span><strong>Scope:</strong> {reportBarangayFilter === 'all' ? 'All Municipal Barangays (40 Barangays)' : translateInterfaceText("Barangay {arg0}", {arg0: reportBarangayFilter})}</span>
-                  <span>•</span>
-                  <span><strong>Period:</strong> {reportDateFrom} to {reportDateTo}</span>
-                  <span>•</span>
-                  <span><strong>Generated:</strong> {new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</span>
-                </div>
-              </div>
-
-              {/* KPI Summary Strip */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 font-sans no-print">
-                <div className="bg-slate-50 border border-stone-200 rounded-xl p-4 text-center">
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
-                    Certificates Issued
-                  </span>
-                  <span className="text-2xl font-black text-slate-900">
-                    {officialReportRecords.length}
-                  </span>
-                </div>
-
-                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-center">
-                  <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider block">
-                    Swine Heads Cleared
-                  </span>
-                  <span className="text-2xl font-black text-emerald-900">
-                    {reportTotalHeads}
-                  </span>
-                </div>
-
-                <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 text-center">
-                  <span className="text-[10px] font-bold text-blue-800 uppercase tracking-wider block">
-                    Fees Collected
-                  </span>
-                  <span className="text-2xl font-black text-blue-900">
-                    ₱{reportTotalAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-
-                <div className="bg-purple-50 border border-purple-200 rounded-xl p-4 text-center">
-                  <span className="text-[10px] font-bold text-purple-800 uppercase tracking-wider block">
-                    Jurisdiction Mode
-                  </span>
-                  <span className="text-xs font-bold text-purple-950 block mt-2">
-                    {isUserAdmin ? 'Municipal Master Scope' : `Brgy. ${userAssignedBarangay} Focal`}
-                  </span>
-                </div>
-              </div>
-
-              {/* Report Records Table */}
-              <div className="overflow-x-auto font-sans">
-                <table className="w-full text-xs text-left border-collapse border border-stone-300">
-                  <thead>
-                    <tr className="bg-slate-100 border-b border-stone-300 text-slate-800 font-bold uppercase text-[10px] tracking-wider">
-                      <th className="py-2.5 px-3 border-r border-stone-300 text-center w-10">#</th>
-                      <th className="py-2.5 px-3 border-r border-stone-300">Cert # / Date</th>
-                      <th className="py-2.5 px-3 border-r border-stone-300">Hog Raiser / Farmer</th>
-                      <th className="py-2.5 px-3 border-r border-stone-300"><InterfaceText source="Barangay" /></th>
-                      <th className="py-2.5 px-3 border-r border-stone-300 text-center"><InterfaceText source="Heads" /></th>
-                      <th className="py-2.5 px-3 border-r border-stone-300">Buyer & Destination</th>
-                      <th className="py-2.5 px-3 border-r border-stone-300">O.R. No. / Fee</th>
-                      <th className="py-2.5 px-3">Authorized Signatory</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-stone-200 text-stone-800">
-                    {officialReportRecords.length === 0 ? (
-                      <tr>
-                        <td colSpan={8} className="py-8 text-center text-slate-400 italic">
-                          No official certificates found matching the selected filters.
-                        </td>
-                      </tr>
-                    ) : (
-                      officialReportRecords.map((cert, idx) => (
-                        <tr key={cert.certificateNo || idx} className="hover:bg-slate-50/80">
-                          <td className="py-2 px-3 border-r border-stone-200 text-center text-stone-500 font-mono">
-                            {idx + 1}
-                          </td>
-                          <td className="py-2 px-3 border-r border-stone-200">
-                            <span className="font-mono font-bold text-blue-700 block">
-                              {cert.certificateNo || '—'}
-                            </span>
-                            <span className="text-[10px] text-stone-400">{cert.issueDate || '—'}</span>
-                          </td>
-                          <td className="py-2 px-3 border-r border-stone-200 font-bold uppercase">
-                            {cert.farmerName || '—'}
-                          </td>
-                          <td className="py-2 px-3 border-r border-stone-200">
-                            {cert.farmerBarangay || cert.issuingBarangay || '—'}
-                          </td>
-                          <td className="py-2 px-3 border-r border-stone-200 text-center font-bold">
-                            {cert.numberOfHeads ?? '—'}
-                          </td>
-                          <td className="py-2 px-3 border-r border-stone-200">
-                            <span className="block font-medium">{cert.buyerName || '—'}</span>
-                            <span className="text-[10px] text-stone-400 block">
-                              {cert.destinationBarangay || cert.destinationMunicipality || '—'}
-                            </span>
-                          </td>
-                          <td className="py-2 px-3 border-r border-stone-200 font-mono">
-                            <span className="block font-semibold">O.R. #{cert.orNumber || '—'}</span>
-                            <span className="text-[10px] text-emerald-700 font-bold block">
-                              {cert.amountPaid == null ? '—' : `₱${Number(cert.amountPaid).toFixed(2)}`}
-                            </span>
-                          </td>
-                          <td className="py-2 px-3">
-                            <span className="font-semibold block">{cert.punongBarangay || cert.authorizedBy || '—'}</span>
-                            <span className="text-[10px] text-stone-500 block">{cert.status || '—'}</span>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Official Attestation & Signatories Block */}
-              <div className="pt-8 border-t border-stone-300 font-sans space-y-8">
-                <div className="text-xs text-stone-600 leading-relaxed text-justify">
-                  <strong>OFFICIAL CERTIFICATION:</strong> I hereby certify that the above list of issued certificates and swine health clearances is true, accurate, and extracted directly from the verified database of the Municipal Agriculture Office and Barangay Biosecurity Registry of Hinunangan, Southern Leyte.
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-8 pt-4">
-                  <div className="text-center space-y-1">
-                    <div className="text-[10px] uppercase tracking-wider text-stone-500">Prepared By:</div>
-                    <div className="h-12 flex items-end justify-center">
-                      <div className="font-bold text-xs text-slate-900 uppercase border-b border-stone-800 pb-1 w-4/5">
-                        {preparedByName}
-                      </div>
-                    </div>
-                    <div className="text-[10px] text-stone-600 font-medium">{preparedByTitle}</div>
                   </div>
 
-                  <div className="text-center space-y-1">
-                    <div className="text-[10px] uppercase tracking-wider text-stone-500">Verified By:</div>
-                    <div className="h-12 flex items-end justify-center">
-                      <div className="font-bold text-xs text-slate-900 uppercase border-b border-stone-800 pb-1 w-4/5">
-                        {verifiedByName}
-                      </div>
-                    </div>
-                    <div className="text-[10px] text-stone-600 font-medium">{verifiedByTitle}</div>
+                  {/* Date From */}
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                      Date From
+                    </label>
+                    <input
+                      type="date"
+                      value={reportDateFrom}
+                      onChange={e => setReportDateFrom(e.target.value)}
+                      className="w-full px-3 py-1.5 bg-slate-50 border border-stone-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
                   </div>
 
-                  <div className="text-center space-y-1">
-                    <div className="text-[10px] uppercase tracking-wider text-stone-500">Approved By:</div>
-                    <div className="h-12 flex items-end justify-center">
-                      <div className="font-bold text-xs text-slate-900 uppercase border-b border-stone-800 pb-1 w-4/5">
-                        {approvedByName}
-                      </div>
-                    </div>
-                    <div className="text-[10px] text-stone-600 font-medium">{approvedByTitle}</div>
+                  {/* Date To */}
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                      Date To
+                    </label>
+                    <input
+                      type="date"
+                      value={reportDateTo}
+                      onChange={e => setReportDateTo(e.target.value)}
+                      className="w-full px-3 py-1.5 bg-slate-50 border border-stone-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
                   </div>
-                </div>
-
-                <div className="flex items-center justify-between text-[10px] text-stone-400 border-t border-stone-100 pt-3">
-                  <span>Document ID: MAO-CERT-REP-{Date.now().toString().slice(-6)}</span>
-                  <span>Hinunangan Swine Registry System • Republic of the Philippines</span>
                 </div>
               </div>
-            </div>
-          </div>
+            }
+            renderHeader={() => (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-3 border-b-2 border-slate-900 pb-3">
+                  <div className="flex h-16 w-16 shrink-0 items-center justify-start">
+                    <PrintLogoSlot position="left" sizeClass="h-16 w-16" fallback={<SealMunicipality className="h-16 w-16" />} />
+                  </div>
+                  <div className="text-center font-sans">
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-slate-600">Republic of the Philippines • Province of Southern Leyte</div>
+                    <div className="text-base font-black uppercase text-slate-900">Municipality of Hinunangan</div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-emerald-800">Office of the Municipal Agriculturist</div>
+                    <div className="text-[9px] italic text-slate-500">Livestock &amp; Swine Biosecurity Regulatory Services Division</div>
+                  </div>
+                  <div className="flex h-16 w-16 shrink-0 items-center justify-end">
+                    <PrintLogoSlot position="right" sizeClass="h-16 w-16" fallback={<SealDA className="h-16 w-16" />} />
+                  </div>
+                </div>
+                <div className="space-y-0.5 text-center font-sans">
+                  <h3 className="text-lg font-black uppercase text-slate-900">Official Certificate Issuance &amp; Clearance Summary</h3>
+                  <p className="text-[10px] text-slate-600">{officialReportScopeText} • Generated {new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</p>
+                </div>
+              </div>
+            )}
+          />
         )}
 
         {/* ========================================================================= */}
         {/* 3. MASTERLIST REGISTRY */}
         {/* ========================================================================= */}
         {documentType === 'masterlist' && (
-          <div className="space-y-4">
-          <section aria-label="Masterlist settings" className="no-print grid grid-cols-1 gap-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-2xs sm:grid-cols-2 lg:grid-cols-3">
+          <ReportWorkspace
+            reportId="masterlist"
+            storageScope={reportStorageScope}
+            title="Masterlist of Registered Swine Raisers & GIS Biosecurity Audit"
+            subtitle={masterlistScopeText}
+            headerLines={['Republic of the Philippines • Department of Agriculture', 'Office of the Municipal Agricultural Services (OMAS)', 'Municipality of Hinunangan, Province of Southern Leyte']}
+            columns={masterlistColumns}
+            rows={masterlistReportRows}
+            defaultSettings={{ paper: 'folio', orientation: 'landscape', margins: 'normal', density: 'standard' }}
+            fileName={`DA-Hinunangan-Masterlist-${selectedBarangayScope === 'all' ? 'All-Barangays' : selectedBarangayScope}`}
+            canEdit={isUserAdmin || Boolean(userAssignedBarangay)}
+            summary={masterlistSummary}
+            signatories={reportSignatories}
+            logos={exportLogos}
+            emptyText="No registered swine match the current filters."
+            onNotice={message => { setExportNotice(message); setTimeout(() => setExportNotice(null), 3500); }}
+            filters={
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="space-y-1 text-[10px] font-black uppercase tracking-wide text-stone-500">
-              <span>Barangay scope</span>
-              <select
-                value={selectedBarangayScope}
-                disabled={!isUserAdmin && Boolean(userAssignedBarangay)}
-                onChange={event => setSelectedBarangayScope(event.target.value)}
-                className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-bold normal-case text-slate-900 disabled:bg-stone-100"
-              >
-                {(isUserAdmin || !userAssignedBarangay) && <option value="all">All barangays ({swineList.length} records)</option>}
-                {masterlistBarangayOptions.map(option => (
-                  <option key={option.name} value={option.name}>Brgy. {option.name} ({option.count} records)</option>
-                ))}
-              </select>
-            </label>
-            <label className="space-y-1 text-[10px] font-black uppercase tracking-wide text-stone-500">
-              <span>Cropping season</span>
-              <select value={croppingSeason} onChange={event => setCroppingSeason(event.target.value)} className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-bold normal-case text-slate-900">
-                {croppingSeasonOptions.all.map(season => <option key={season} value={season}>{season}</option>)}
-              </select>
-            </label>
-            <label className="space-y-1 text-[10px] font-black uppercase tracking-wide text-stone-500">
-              <span>Paper size</span>
-              <select value={paperSize} onChange={event => setPaperSize(event.target.value as PaperSize)} className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-bold normal-case text-slate-900">
-                {(Object.keys(MASTERLIST_PAPER_LABELS) as PaperSize[]).map(size => <option key={size} value={size}>{MASTERLIST_PAPER_LABELS[size]}</option>)}
-              </select>
-            </label>
-            <label className="space-y-1 text-[10px] font-black uppercase tracking-wide text-stone-500">
-              <span>Orientation</span>
-              <select value={orientation} onChange={event => setOrientation(event.target.value as Orientation)} className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-bold normal-case text-slate-900">
-                <option value="landscape">Landscape</option>
-                <option value="portrait">Portrait</option>
-              </select>
-            </label>
-            <div className="space-y-1 text-[10px] font-black uppercase tracking-wide text-stone-500 sm:col-span-2 lg:col-span-1">
-              <span>Margins &amp; density</span>
-              <div className="grid grid-cols-2 gap-2">
-                <select aria-label="Margins" value={margins} onChange={event => setMargins(event.target.value as MarginsSetting)} className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-bold normal-case text-slate-900">
-                  {(Object.keys(MASTERLIST_MARGINS) as MarginsSetting[]).map(key => <option key={key} value={key}>{MASTERLIST_MARGINS[key].label}</option>)}
-                </select>
-                <select aria-label="Row density" value={density} onChange={event => setDensity(event.target.value as DensitySetting)} className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-bold normal-case text-slate-900">
-                  <option value="compact">Compact</option>
-                  <option value="standard">Standard</option>
-                  <option value="spacious">Spacious</option>
-                </select>
+                  <span>Barangay scope</span>
+                  <select
+                    value={selectedBarangayScope}
+                    disabled={!isUserAdmin && Boolean(userAssignedBarangay)}
+                    onChange={event => setSelectedBarangayScope(event.target.value)}
+                    className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-bold normal-case text-slate-900 disabled:bg-stone-100"
+                  >
+                    {(isUserAdmin || !userAssignedBarangay) && <option value="all">All barangays ({swineList.length} records)</option>}
+                    {masterlistBarangayOptions.map(option => (
+                      <option key={option.name} value={option.name}>Brgy. {option.name} ({option.count} records)</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1 text-[10px] font-black uppercase tracking-wide text-stone-500">
+                  <span>Cropping season</span>
+                  <select value={croppingSeason} onChange={event => setCroppingSeason(event.target.value)} className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-bold normal-case text-slate-900">
+                    {croppingSeasonOptions.all.map(season => <option key={season} value={season}>{season}</option>)}
+                  </select>
+                </label>
               </div>
-            </div>
-            <div className="flex items-end">
-              <button type="button" onClick={handleResetFilters} className="w-full rounded-xl border border-stone-300 bg-stone-50 px-3 py-2 text-xs font-bold text-stone-700 hover:bg-stone-100 cursor-pointer">
-                Reset settings
-              </button>
-            </div>
-          </section>
-          <DocumentExportBar
-            title="Masterlist of registered swine raisers"
-            subtitle={`${filteredSwineList.length} registered swine in ${masterlistRows.length} rows • prints on ${MASTERLIST_PAPER_LABELS[paperSize]}, ${orientation}, ${MASTERLIST_MARGINS[margins].label.toLowerCase()} margins`}
-            count={filteredSwineList.length}
-            onPrint={() => {
-              try { printDocument('masterlist', masterlistPageCss, MASTERLIST_MARGINS[margins].css); }
-              catch (error) { setExportNotice(error instanceof Error ? error.message : 'Unable to open the browser print dialog.'); }
-            }}
-            onDownloadPdf={() => downloadTabPdf('masterlist', printableReportRef.current, `DA-Hinunangan-Masterlist-${scopeLabel}`, { format: masterlistPdfFormat, orientation, marginMm: MASTERLIST_MARGINS[margins].mm })}
-            onExportCsv={handleExportCsv}
-            isGeneratingPdf={exportingTab === 'masterlist'}
-            emptyHint="No registered swine match the current filters."
+            }
+            renderHeader={() => (
+              <div className="space-y-1 border-b border-stone-300 pb-3 text-center font-sans">
+                <PrintLogoRow className="mb-1" sizeClass="h-12 w-12" fallback={
+                  <div className="mb-1 flex items-center justify-center gap-3">
+                    <SealDA className="h-12 w-12" /><SealMunicipality className="h-12 w-12" /><SealBagongPilipinas className="h-12 w-12" />
+                  </div>
+                } />
+                <p className="text-[10px] font-semibold uppercase text-stone-600">Republic of the Philippines • Department of Agriculture</p>
+                <h2 className="text-sm font-black uppercase tracking-wide text-stone-900">Office of the Municipal Agricultural Services (OMAS)</h2>
+                <p className="text-[10px] font-bold text-stone-700">Municipality of Hinunangan, Province of Southern Leyte</p>
+                <h1 className="pt-1 text-base font-black uppercase text-blue-900">Masterlist of Registered Swine Raisers &amp; GIS Biosecurity Audit</h1>
+                <p className="text-[10px] font-semibold text-stone-500">{masterlistScopeText}</p>
+              </div>
+            )}
           />
-          <div
-            ref={printableReportRef}
-            data-print-document="masterlist"
-            className="bg-white rounded-xl border border-stone-300 p-6 sm:p-8 space-y-6 shadow-sm font-sans"
-          >
-            {/* Masterlist Official Header */}
-            <div className="text-center space-y-1 border-b border-stone-200 pb-4">
-              <PrintLogoRow className="mb-2" sizeClass="h-12 w-12" fallback={
-                <div className="flex items-center justify-center gap-3 mb-2">
-                  <SealDA className="w-12 h-12" /><SealMunicipality className="w-12 h-12" /><SealBagongPilipinas className="w-12 h-12" />
-                </div>
-              } />
-              <p className="text-xs font-semibold text-stone-600 uppercase">
-                Republic of the Philippines • Department of Agriculture
-              </p>
-              <h2 className="text-base font-black uppercase text-stone-900 tracking-wide">
-                OFFICE OF THE MUNICIPAL AGRICULTURAL SERVICES (OMAS)
-              </h2>
-              <p className="text-xs font-bold text-stone-700">
-                Municipality of Hinunangan, Province of Southern Leyte
-              </p>
-              <h1 className="text-lg font-black text-blue-900 uppercase pt-1">
-                MASTERLIST OF REGISTERED SWINE RAISERS & GIS BIOSECURITY AUDIT
-              </h1>
-              <p className="text-xs text-stone-500 font-semibold">
-                Cropping Season: {croppingSeason} | Barangay Scope:{' '}
-                {selectedBarangayScope === 'all' ? translateInterfaceText("All 40 Barangays") : translateInterfaceText("Barangay {arg0}", {arg0: selectedBarangayScope})}
-              </p>
-            </div>
-
-            {/* Summary KPI Strip */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center bg-slate-50 p-3 rounded-xl border border-stone-200">
-              <div>
-                <span className="text-[10px] uppercase font-bold text-stone-500 block">Total Raisers</span>
-                <span className="text-base font-black text-slate-900">{totalRaisersCount}</span>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-bold text-stone-500 block">Swine Heads</span>
-                <span className="text-base font-black text-blue-700">{totalSwineHeads}</span>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-bold text-stone-500 block">Estimated Biomass</span>
-                <span className="text-base font-black text-emerald-700">{totalWeightKg.toLocaleString()} kg</span>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-bold text-stone-500 block"><InterfaceText source="Biosecurity Rating" /></span>
-                <span className="text-base font-black text-purple-700">
-                  {greenZoneCount} compliant
-                </span>
-              </div>
-            </div>
-
-            {/* Table */}
-            <div className="overflow-x-auto">
-              <table data-density={density} className="masterlist-table w-full text-xs text-left border-collapse border border-stone-300">
-                <thead>
-                  <tr className="bg-slate-100 border-b border-stone-300 text-slate-800 font-black uppercase text-[10px]">
-                    <th className="border border-stone-300 p-2">#</th>
-                    {isColVisible('name') && <th className="border border-stone-300 p-2"><InterfaceText source="Farmer Full Name" /></th>}
-                    {isColVisible('address') && <th className="border border-stone-300 p-2"><InterfaceText source="Barangay" /></th>}
-                    {isColVisible('birthday') && <th className="border border-stone-300 p-2">Farmer Birthday</th>}
-                    {isColVisible('swineDob') && <th className="border border-stone-300 p-2"><InterfaceText source="Date of Birth" /></th>}
-                    {isColVisible('swineAge') && <th className="border border-stone-300 p-2">Age at Report Date</th>}
-                    {isColVisible('heads') && <th className="border border-stone-300 p-2"><InterfaceText source="Heads" /></th>}
-                    {isColVisible('breed') && <th className="border border-stone-300 p-2"><InterfaceText source="Breed" /></th>}
-                    {isColVisible('weight') && <th className="border border-stone-300 p-2">Weight (kg)</th>}
-                    {isColVisible('farmType') && <th className="border border-stone-300 p-2">Scale</th>}
-                    {isColVisible('biosecurity') && <th className="border border-stone-300 p-2"><InterfaceText source="Biosecurity" /></th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {masterlistRows.map(({ key: rowKey, record: swine, heads }, idx) => (
-                    <tr key={rowKey} className={idx % 2 === 1 ? 'bg-slate-50/50' : 'bg-white'}>
-                      <td className="border border-stone-300 p-2 text-stone-500 font-mono text-center">
-                        {idx + 1}
-                      </td>
-                      {isColVisible('name') && (
-                        <td className="border border-stone-300 p-2 font-bold text-slate-900 uppercase">
-                          {swine.farmerName}
-                        </td>
-                      )}
-                      {isColVisible('address') && (
-                        <td className="border border-stone-300 p-2 font-medium">
-                          {swine.barangay || '—'}
-                        </td>
-                      )}
-                      {isColVisible('birthday') && (
-                        <td className="border border-stone-300 p-2 text-stone-600 font-mono">
-                          {getFarmerBirthday(swine)}
-                        </td>
-                      )}
-                      {isColVisible('swineDob') && (
-                        <td className="border border-stone-300 p-2 text-stone-700 font-mono text-[10px]">
-                          {formatDobDisplay(swine.birthDate || swine.dateOfBirth || swine.date_of_birth || swine.dob)}
-                        </td>
-                      )}
-                      {isColVisible('swineAge') && (
-                        <td className="border border-stone-300 p-2 font-bold text-emerald-950">
-                          {calculateSwineAge(swine.birthDate || swine.dateOfBirth || swine.date_of_birth || swine.dob, reportDateTo || undefined).display}
-                        </td>
-                      )}
-                      {isColVisible('heads') && (
-                        <td className="border border-stone-300 p-2 text-center font-bold">{heads}</td>
-                      )}
-                      {isColVisible('breed') && (
-                        <td className="border border-stone-300 p-2">{swine.breed || '—'}</td>
-                      )}
-                      {isColVisible('weight') && (
-                        <td className="border border-stone-300 p-2 text-center">
-                          {swine.weightKg ?? '—'}
-                          {heads > 1 && swine.weightKg != null && <span className="block text-[9px] font-semibold text-stone-500">each</span>}
-                        </td>
-                      )}
-                      {isColVisible('farmType') && (
-                        <td className="border border-stone-300 p-2 uppercase text-[10px] font-semibold">
-                          {swine.farmScale || swine.farmType || '—'}
-                        </td>
-                      )}
-                      {isColVisible('biosecurity') && (
-                        <td className="border border-stone-300 p-2 text-center">
-                          <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 font-bold text-[10px]">
-                            {swine.biosecurityStatus || translateInterfaceText("Not recorded")}
-                          </span>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Signatures */}
-            <div className="pt-8 grid grid-cols-3 gap-6 text-center text-xs">
-              <div>
-                <p className="text-stone-500 font-semibold mb-6"><InterfaceText source="Prepared by:" /></p>
-                <div className="border-b border-black font-bold uppercase pb-1">{preparedByName}</div>
-                <p className="text-[10px] text-stone-600 font-semibold pt-0.5">{preparedByTitle}</p>
-              </div>
-
-              <div>
-                <p className="text-stone-500 font-semibold mb-6"><InterfaceText source="Verified by:" /></p>
-                <div className="border-b border-black font-bold uppercase pb-1">{verifiedByName}</div>
-                <p className="text-[10px] text-stone-600 font-semibold pt-0.5">{verifiedByTitle}</p>
-              </div>
-
-              <div>
-                <p className="text-stone-500 font-semibold mb-6">Approved by:</p>
-                <div className="border-b border-black font-bold uppercase pb-1">{approvedByName}</div>
-                <p className="text-[10px] text-stone-600 font-semibold pt-0.5">{approvedByTitle}</p>
-              </div>
-            </div>
-          </div>
-          </div>
         )}
 
         {/* ========================================================================= */}
@@ -2227,215 +1748,70 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
         {/* 5. RAISERS DIRECTORY & BIOSECURITY REPORT VIEWS */}
         {/* ========================================================================= */}
         {documentType === 'directory' && (
-          <div className="space-y-4">
-            <DocumentExportBar
-              title="Hinunangan Swine Raisers Directory"
-              subtitle={`${raiserDirectory.length} raiser(s) with ${filteredSwineList.length} registered head(s).`}
-              count={raiserDirectory.length}
-              onPrint={() => triggerScopedPrint('raisers-directory')}
-              onDownloadPdf={() => downloadTabPdf('raisers-directory', directoryReportRef.current, `Swine-Raisers-Directory-${scopeLabel}`)}
-              onExportCsv={handleExportDirectoryCsv}
-              isGeneratingPdf={exportingTab === 'raisers-directory'}
-              emptyHint="No registered raisers match the current filters."
-            />
-            <div
-              ref={directoryReportRef}
-              data-print-document="raisers-directory"
-              className="bg-white rounded-xl border border-stone-300 p-6 space-y-4 shadow-sm font-sans"
-            >
-              <div className="text-center space-y-1 border-b border-stone-200 pb-3">
-                <p className="text-xs font-semibold uppercase text-stone-600">Municipality of Hinunangan • Province of Southern Leyte</p>
+          <ReportWorkspace
+            reportId="raisers-directory"
+            storageScope={reportStorageScope}
+            title="Swine Raisers Directory"
+            subtitle={`${selectedBarangayScope === 'all' ? 'All barangays' : `Barangay ${selectedBarangayScope}`} • based on saved registry records`}
+            headerLines={['Republic of the Philippines • Department of Agriculture', 'Municipality of Hinunangan • Province of Southern Leyte', 'Office of the Municipal Agriculturist']}
+            columns={directoryColumns}
+            rows={directoryRows}
+            defaultSettings={{ paper: 'folio', orientation: 'portrait', margins: 'normal', density: 'standard' }}
+            fileName={`Swine-Raisers-Directory-${scopeLabel}`}
+            canEdit={isUserAdmin || Boolean(userAssignedBarangay)}
+            summary={directorySummary}
+            signatories={reportSignatories}
+            logos={exportLogos}
+            emptyText="No registered raisers match the current filters."
+            onNotice={message => { setExportNotice(message); setTimeout(() => setExportNotice(null), 3500); }}
+            renderHeader={() => (
+              <div className="space-y-1 border-b border-stone-300 pb-3 text-center font-sans">
+                <PrintLogoRow className="mb-1" sizeClass="h-12 w-12" fallback={
+                  <div className="mb-1 flex items-center justify-center gap-3">
+                    <SealDA className="h-12 w-12" /><SealMunicipality className="h-12 w-12" />
+                  </div>
+                } />
+                <p className="text-[10px] font-semibold uppercase text-stone-600">Municipality of Hinunangan • Province of Southern Leyte</p>
                 <h3 className="text-base font-black uppercase text-slate-900">Swine Raisers Directory</h3>
-                <p className="text-[11px] text-stone-500">
-                  {selectedBarangayScope === 'all' ? 'All barangays' : `Barangay ${selectedBarangayScope}`} • {raiserDirectory.length} raiser(s) • {filteredSwineList.length} head(s)
-                </p>
+                <p className="text-[10px] text-stone-500">{selectedBarangayScope === 'all' ? 'All barangays' : `Barangay ${selectedBarangayScope}`} • based on saved registry records</p>
               </div>
-              <table className="w-full border-collapse text-left text-xs">
-                <thead>
-                  <tr className="border-b border-stone-300 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-600">
-                    <th className="px-2 py-2">#</th>
-                    <th className="px-2 py-2">Raiser</th>
-                    <th className="px-2 py-2">Barangay</th>
-                    <th className="px-2 py-2 text-right">Heads</th>
-                    <th className="px-2 py-2 text-right">Ready to sell</th>
-                    <th className="px-2 py-2">Breeds</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-stone-100">
-                  {raiserDirectory.map((raiser, index) => (
-                    <tr key={`${raiser.name}|${raiser.barangay}`}>
-                      <td className="px-2 py-2 text-stone-500">{index + 1}</td>
-                      <td className="px-2 py-2 font-bold uppercase text-slate-900">{raiser.name}</td>
-                      <td className="px-2 py-2">{raiser.barangay}</td>
-                      <td className="px-2 py-2 text-right font-bold">{raiser.heads}</td>
-                      <td className="px-2 py-2 text-right">{raiser.readyToSell}</td>
-                      <td className="px-2 py-2">{[...raiser.breeds].join(', ') || '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+            )}
+          />
         )}
 
         {documentType === 'biosecurity_report' && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 px-1 no-print">
-              <div>
-                <h2 className="text-base font-black text-slate-900 uppercase">
-                  Municipal Biosecurity & ASF Compliance Audit
-                </h2>
-                <p className="text-xs text-stone-500">
-                  Comprehensive 40-Barangay audit report for BABay ASF / BAI standards
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => triggerScopedPrint('biosecurity-report')}
-                  className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs shadow-sm flex items-center gap-1.5 transition cursor-pointer"
-                >
-                  <Printer className="w-4 h-4" />
-                  <span>Print Report</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExportBiosecurityPdf}
-                  disabled={isExportingReportPdf}
-                  className="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs shadow-sm flex items-center gap-1.5 transition cursor-pointer"
-                >
-                  <FileText className="w-4 h-4" />
-                  <span>{isExportingReportPdf ? 'Generating PDF...' : translateInterfaceText("Download PDF")}</span>
-                </button>
-              </div>
-            </div>
-
-            <div
-              ref={biosecurityReportRef}
-              data-print-document="biosecurity-report"
-              className="bg-white rounded-xl border border-stone-300 p-6 sm:p-8 space-y-6 shadow-sm font-sans"
-            >
-              {/* Header */}
-              <div className="text-center space-y-1 border-b border-stone-200 pb-4">
-                <PrintLogoRow className="mb-2" sizeClass="h-12 w-12" fallback={
-                  <div className="flex items-center justify-center gap-3 mb-2">
-                    <SealDA className="w-12 h-12" /><SealMunicipality className="w-12 h-12" /><SealBagongPilipinas className="w-12 h-12" />
+          <ReportWorkspace
+            reportId="biosecurity-report"
+            storageScope={reportStorageScope}
+            title="Official Biosecurity Audit & ASF Surveillance Compliance Report"
+            subtitle={`Coverage: ${selectedBarangayScope === 'all' ? 'All listed barangays' : `Barangay ${selectedBarangayScope}`} • Based on saved registry records`}
+            headerLines={['Republic of the Philippines • Department of Agriculture • Region VIII', 'Office of the Municipal Agriculturist', 'Municipality of Hinunangan, Province of Southern Leyte']}
+            columns={biosecurityColumns}
+            rows={biosecurityRows}
+            defaultSettings={{ paper: 'folio', orientation: 'landscape', margins: 'normal', density: 'standard' }}
+            fileName={`Biosecurity-ASF-Audit-${scopeLabel}`}
+            canEdit={isUserAdmin || Boolean(userAssignedBarangay)}
+            summary={biosecuritySummary}
+            note="Counts come from saved registry records only; this report does not infer area-wide ASF status."
+            signatories={reportSignatories}
+            logos={exportLogos}
+            emptyText="No barangays in the selected scope."
+            onNotice={message => { setExportNotice(message); setTimeout(() => setExportNotice(null), 3500); }}
+            renderHeader={() => (
+              <div className="space-y-1 border-b border-stone-300 pb-3 text-center font-sans">
+                <PrintLogoRow className="mb-1" sizeClass="h-12 w-12" fallback={
+                  <div className="mb-1 flex items-center justify-center gap-3">
+                    <SealDA className="h-12 w-12" /><SealMunicipality className="h-12 w-12" /><SealBagongPilipinas className="h-12 w-12" />
                   </div>
                 } />
-                <p className="text-xs font-semibold text-stone-600 uppercase">
-                  Republic of the Philippines • Department of Agriculture • Region VIII
-                </p>
-                <h2 className="text-base font-black uppercase text-stone-900 tracking-wide"><InterfaceText source="OFFICE OF THE MUNICIPAL AGRICULTURIST" /></h2>
-                <p className="text-xs font-bold text-stone-700">
-                  Municipality of Hinunangan, Province of Southern Leyte
-                </p>
-                <h1 className="text-lg font-black text-emerald-900 uppercase pt-1">
-                  OFFICIAL BIOSECURITY AUDIT & ASF SURVEILLANCE COMPLIANCE REPORT
-                </h1>
-                <p className="text-xs text-stone-500 font-semibold">
-                  Coverage: {selectedBarangayScope === 'all' ? 'All listed barangays' : translateInterfaceText("Barangay {arg0}", {arg0: selectedBarangayScope})} • Based on saved registry records
-                </p>
+                <p className="text-[10px] font-semibold uppercase text-stone-600">Republic of the Philippines • Department of Agriculture • Region VIII</p>
+                <h2 className="text-sm font-black uppercase tracking-wide text-stone-900">Office of the Municipal Agriculturist</h2>
+                <p className="text-[10px] font-bold text-stone-700">Municipality of Hinunangan, Province of Southern Leyte</p>
+                <h1 className="pt-1 text-base font-black uppercase text-emerald-900">Official Biosecurity Audit &amp; ASF Surveillance Compliance Report</h1>
+                <p className="text-[10px] font-semibold text-stone-500">Coverage: {selectedBarangayScope === 'all' ? 'All listed barangays' : `Barangay ${selectedBarangayScope}`} • Based on saved registry records</p>
               </div>
-
-              {/* Status Banner */}
-              <div className="bg-emerald-50 border border-emerald-300 p-4 rounded-xl flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-black text-stone-900 uppercase">
-                    Biosecurity data summary
-                  </h3>
-                  <p className="text-xs text-stone-700 mt-0.5">
-                    {greenZoneCount}{" "}<InterfaceText source="of" />{" "}{totalSwineHeads} visible registered records are marked compliant. This report does not infer area-wide ASF status.
-                  </p>
-                </div>
-                <div className="bg-stone-100 text-stone-800 font-black text-xs px-3.5 py-1.5 rounded-lg shadow-2xs">
-                  Saved status only
-                </div>
-              </div>
-
-              {/* 40 Barangays Audit Table */}
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left border-collapse border border-stone-300">
-                  <thead>
-                    <tr className="bg-slate-100 border-b border-stone-300 font-black uppercase text-[10px] text-slate-800">
-                      <th className="border border-stone-300 p-2">#</th>
-                      <th className="border border-stone-300 p-2"><InterfaceText source="Barangay" /></th>
-                      <th className="border border-stone-300 p-2 text-center">Registered Farms</th>
-                      <th className="border border-stone-300 p-2 text-center">Audited Farms</th>
-                      <th className="border border-stone-300 p-2 text-center">Footbath / Disinfection</th>
-                      <th className="border border-stone-300 p-2 text-center">Setback Compliance</th>
-                      <th className="border border-stone-300 p-2 text-center">Zoning Classification</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {biosecurityReportBarangays.map((b, idx) => {
-                      const records = filteredSwineList.filter(
-                        s => (s.barangay || '').toLowerCase() === b.name.toLowerCase()
-                      );
-                      const auditedRecords = records.filter(
-                        s => s.biosecurityStatus != null || s.biosecurityScore != null
-                      );
-                      const footbathCount = auditedRecords.filter(s => s.biosecurity?.footbathInstalled).length;
-                      const setbackRecords = records.filter(s => typeof s.setbackCompliant === 'boolean');
-                      const setbackPassCount = setbackRecords.filter(s => s.setbackCompliant).length;
-                      const zoneCounts = records.reduce<Record<string, number>>((counts, record) => {
-                        if (record.asfZone) counts[record.asfZone] = (counts[record.asfZone] || 0) + 1;
-                        return counts;
-                      }, {});
-                      const zones = Object.entries(zoneCounts)
-                        .map(([zone, count]) => `${zone} (${count})`)
-                        .join(', ');
-                      return (
-                        <tr key={b.id} className={idx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'}>
-                          <td className="border border-stone-300 p-2 text-stone-500 font-mono text-center">
-                            {idx + 1}
-                          </td>
-                          <td className="border border-stone-300 p-2 font-bold uppercase text-slate-900">
-                            {b.name}
-                          </td>
-                          <td className="border border-stone-300 p-2 text-center font-semibold">
-                            {records.length}
-                          </td>
-                          <td className="border border-stone-300 p-2 text-center font-semibold text-blue-700">
-                            {auditedRecords.length || '—'}
-                          </td>
-                          <td className="border border-stone-300 p-2 text-center font-bold">
-                            {auditedRecords.length ? `${footbathCount}/${auditedRecords.length} recorded` : translateInterfaceText("Not recorded")}
-                          </td>
-                          <td className="border border-stone-300 p-2 text-center font-semibold">
-                            {setbackRecords.length ? `${setbackPassCount}/${setbackRecords.length} pass` : translateInterfaceText("Not recorded")}
-                          </td>
-                          <td className="border border-stone-300 p-2 text-center">
-                            {zones || translateInterfaceText("Not recorded")}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Official Signatures */}
-              <div className="pt-8 grid grid-cols-3 gap-6 text-center text-xs">
-                <div>
-                  <p className="text-stone-500 font-semibold mb-6"><InterfaceText source="Prepared by:" /></p>
-                  <div className="border-b border-black font-bold uppercase pb-1">{preparedByName}</div>
-                  <p className="text-[10px] text-stone-600 font-semibold pt-0.5">{preparedByTitle}</p>
-                </div>
-
-                <div>
-                  <p className="text-stone-500 font-semibold mb-6"><InterfaceText source="Verified by:" /></p>
-                  <div className="border-b border-black font-bold uppercase pb-1">{verifiedByName}</div>
-                  <p className="text-[10px] text-stone-600 font-semibold pt-0.5">{verifiedByTitle}</p>
-                </div>
-
-                <div>
-                  <p className="text-stone-500 font-semibold mb-6">Approved by:</p>
-                  <div className="border-b border-black font-bold uppercase pb-1">{approvedByName}</div>
-                  <p className="text-[10px] text-stone-600 font-semibold pt-0.5">{approvedByTitle}</p>
-                </div>
-              </div>
-            </div>
-          </div>
+            )}
+          />
         )}
       </div>
 
