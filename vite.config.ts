@@ -28,6 +28,8 @@ export default defineConfig(({ mode }) => {
           // time they are used (runtimeCaching below) and still work offline after that.
           globIgnores: [
             '**/legal-ocr/**',
+            // Signed legal source scans load when a document is opened.
+            '**/legal-sources/**',
             '**/data/**',
             '**/*.geojson',
             '**/vendor-pdf-*.js',

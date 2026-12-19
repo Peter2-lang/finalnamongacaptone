@@ -259,6 +259,8 @@ export interface LegalSourceAttachment {
   checksum?: string;
   isCurrent?: boolean;
   extractedText?: string;
+  /** One image per scanned page (shipped with the app), in page order. */
+  pageImageUrls?: string[];
 }
 
 export interface LegalVersionHistory {
