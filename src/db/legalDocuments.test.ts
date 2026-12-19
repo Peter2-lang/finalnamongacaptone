@@ -123,3 +123,43 @@ test('import audit attribution comes from the authenticated server actor', async
   assert.notEqual(stored.importProvenance.uploadedAt, '1900-01-01');
   assert.equal(stored.importProvenance.pages[0].text, 'WHEREAS original source text.');
 });
+
+test('bundled signed-scan documents are added once and never re-added after an admin removes them', async () => {
+  const { insertBundledLegalDocuments } = await import('./legalDocuments.ts');
+  const { VERIFIED_LEGAL_DOCUMENTS } = await import('../data/verifiedLegalDocuments.ts');
+  const stored = new Set<string>(['res-hinunangan-376-2026']); // already in the database
+  const audited = new Set<string>(['po-southern-leyte-2023-144']); // was there once (deleted by an admin)
+  const statements: string[] = [];
+  let released = false;
+  const mock = { connect: async () => ({
+    query: async (sql: string, values: unknown[] = []) => {
+      statements.push(sql.trim().split(/\s+/).slice(0, 3).join(' '));
+      if (sql.startsWith('SELECT 1 FROM legal_documents')) {
+        const id = String(values[0]);
+        return { rows: stored.has(id) || audited.has(id) ? [{ '?column?': 1 }] : [] };
+      }
+      if (sql.startsWith('INSERT INTO legal_documents')) stored.add(String(values[0]));
+      return { rows: [] };
+    },
+    release: () => { released = true; },
+  }) } as unknown as Pool;
+  const inserted = await insertBundledLegalDocuments(mock, [...VERIFIED_LEGAL_DOCUMENTS, { ...ALL_ASF_REGULATIONS.find(item => item.id === 'da-ao-06-2021')! }]);
+  assert.deepEqual(inserted, ['mo-hinunangan-2025-59']);
+  assert.ok(statements.some(sql => sql.startsWith('SELECT pg_advisory_xact_lock')));
+  assert.equal(statements.at(-1), 'COMMIT');
+  assert.equal(released, true);
+  // a second run inserts nothing
+  assert.deepEqual(await insertBundledLegalDocuments(mock, VERIFIED_LEGAL_DOCUMENTS), []);
+});
+
+test('a failed bundled insert rolls back', async () => {
+  const { insertBundledLegalDocuments } = await import('./legalDocuments.ts');
+  const { VERIFIED_LEGAL_DOCUMENTS } = await import('../data/verifiedLegalDocuments.ts');
+  const statements: string[] = [];
+  const mock = { connect: async () => ({
+    query: async (sql: string) => { statements.push(sql); if (sql.startsWith('INSERT INTO legal_document_audit_logs')) throw new Error('audit unavailable'); return { rows: [] }; },
+    release: () => {},
+  }) } as unknown as Pool;
+  await assert.rejects(insertBundledLegalDocuments(mock, VERIFIED_LEGAL_DOCUMENTS), /audit unavailable/);
+  assert.equal(statements.at(-1), 'ROLLBACK');
+});

@@ -16,7 +16,8 @@ import { CLOUD_ITEM_KEYS, mutateModuleItem, visibleModuleItems } from './moduleI
 import { assertImmutableSwineIdentity, validateSwineMutation } from './swineMutationValidation.ts';
 import { resolveSwineReadFilters, agentMayReadSwine } from './swineReadScope.ts';
 import { canArchiveSwineRecord, canPermanentlyDeleteSwineRecord } from './swineArchivePermissions.ts';
-import { hasBundledSourceAttachment, hasVerifiableSourceAttachment, isLegalDocument, mutateLegalDocument } from '../db/legalDocuments.ts';
+import { hasBundledSourceAttachment, hasVerifiableSourceAttachment, insertBundledLegalDocuments, isLegalDocument, mutateLegalDocument } from '../db/legalDocuments.ts';
+import { VERIFIED_LEGAL_DOCUMENTS } from '../data/verifiedLegalDocuments.ts';
 import express from 'express';
 import { getDatabaseDiagnostic, getDatabaseRootCauseMessage } from '../db/diagnostics.ts';
 import { getDatabaseConnectionInfo, getDatabasePoolConfig } from '../db/poolConfig.ts';
@@ -3467,7 +3468,13 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
   // =========================================================================
   // 10. LEGAL DOCUMENTS & ASF REGULATIONS API
   // =========================================================================
+  // Signed-scan documents shipped with the app are added once per server instance (see insertBundledLegalDocuments).
+  let bundledLegalDocuments: Promise<unknown> | null = null;
   app.get('/api/legal-documents', async (_req, res) => {
+    bundledLegalDocuments ??= insertBundledLegalDocuments(pool, VERIFIED_LEGAL_DOCUMENTS)
+      .then(ids => { if (ids.length) console.info('[legal-documents] added from bundled sources:', ids.join(', ')); })
+      .catch(error => { bundledLegalDocuments = null; console.error('[legal-documents] bundled source import failed', error); });
+    await bundledLegalDocuments;
     try {
       const result = await pool.query('SELECT document FROM legal_documents ORDER BY updated_at DESC, id');
       const user = getUserSecurityContext(_req);
