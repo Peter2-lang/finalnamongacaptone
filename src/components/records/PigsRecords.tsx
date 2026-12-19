@@ -2,6 +2,15 @@ import { alertError } from '../../utils/toast';
 import { paginateForPrint, PRINT_ROWS_PER_PAGE_OPTIONS } from '../../utils/printPagination';
 import { PrintLogoSlot } from '../common/PrintLogos';
 import { PrintLogoManager } from '../common/PrintLogoManager';
+import { FitPagePreview } from '../certificate/FitPagePreview';
+import { usePrintLogos } from '../../hooks/usePrintLogos';
+import { orderedEnabledLogos } from '../../utils/printLogos';
+import {
+  MARGIN_LABELS, PAPER_LABELS, REPORT_MARGIN_OPTIONS, REPORT_PAPERS, fitTable, normalizeReportSettings, pageGeometry, reportColumnWeights,
+  type ReportPageSettings,
+} from '../../utils/reportLayout';
+import { exportReportExcel, exportReportWord, type ReportExportSpec } from '../../utils/reportExport';
+import type { ReportColumnDef } from '../../utils/reportDraft';
 import { StickyScrollX } from '../common/StickyScrollX';
 import { buildFarmerGroupKeys } from '../../utils/farmerIdentity';
 import { AddFarmerSwineModal } from './AddFarmerSwineModal';
@@ -597,7 +606,8 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
 
   const triggerScopedPrint = (target: 'swine-record' | 'registry-report') => {
     try {
-      printDocument(target);
+      if (target === 'registry-report') printDocument(target, registryGeometry.cssPageSize, registryGeometry.cssMargin);
+      else printDocument(target);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to open the browser print dialog.';
       setPrintValidationError(message);
@@ -982,6 +992,72 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
     () => paginateForPrint(reportRecords, printRowsPerPage, printBarangay === 'all' && printPagePerBarangay ? record => record.barangay || 'Unassigned' : undefined, { firstPageReserve: 4, lastPageReserve: 5 }),
     [reportRecords, printRowsPerPage, printBarangay, printPagePerBarangay]
   );
+
+  // Paper for the records report (print, Word, Excel); the table shrinks to fit the page width.
+  const [registryPaper, setRegistryPaper] = useState<ReportPageSettings>(() => {
+    try { return normalizeReportSettings(JSON.parse(localStorage.getItem('da_registry_report_paper') || 'null'), { paper: 'legal', orientation: 'landscape', margins: 'narrow', density: 'standard' }); }
+    catch { return { paper: 'legal', orientation: 'landscape', margins: 'narrow', density: 'standard' }; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('da_registry_report_paper', JSON.stringify(registryPaper)); } catch { /* optional */ }
+  }, [registryPaper]);
+  const registryGeometry = pageGeometry(registryPaper);
+  const registryReportColumns = useMemo<ReportColumnDef[]>(() => [
+    { key: '__pigId', label: 'Pig ID Tag', weight: 14, bold: true, mono: true },
+    ...activePrintColumns.map(item => ({
+      key: item.field.id,
+      label: registryFieldLabel(item.field),
+      weight: item.field.type === 'number' ? 7 : item.field.type === 'date' ? 11 : item.field.type === 'textarea' ? 22 : ['select', 'radio', 'dropdown', 'yes_no', 'checkbox'].includes(String(item.field.type)) ? 10 : 14,
+    })),
+  ], [activePrintColumns]);
+  const registryTableFit = useMemo(
+    () => fitTable(reportColumnWeights(registryReportColumns, true), registryGeometry.contentWidthPx, registryPaper.density),
+    [registryReportColumns, registryGeometry.contentWidthPx, registryPaper.density],
+  );
+  const printLogos = usePrintLogos();
+  const [registryExporting, setRegistryExporting] = useState<'word' | 'excel' | null>(null);
+  const exportRegistryReport = async (kind: 'word' | 'excel') => {
+    if (reportRecords.length === 0) {
+      setPrintValidationError('No records match this print selection. Select records or change the filters.');
+      return;
+    }
+    setRegistryExporting(kind);
+    try {
+      const spec: ReportExportSpec = {
+        fileName: `Swine-Registry-Report-${printBarangay === 'all' ? 'All-Barangays' : printBarangay}-${registryGeometry.label.replace(/\s+/g, '-')}`,
+        settings: registryPaper,
+        headerLines: ['Republic of the Philippines • Province of Southern Leyte', 'Municipality of Hinunangan', 'Office of the Municipal Agriculturist'],
+        title: 'Official Swine Registry & Monitoring Summary Report',
+        subtitle: `Barangay: ${printBarangay === 'all' ? 'All authorized barangays' : printBarangay} • Generated ${new Date().toLocaleDateString()}`,
+        summary: [
+          { label: 'Total listed swine', value: `${reportRecords.length} heads` },
+          { label: 'Ready for market', value: `${reportRecords.filter(record => record.computedIsReady).length} heads` },
+          { label: 'Raisers', value: String(new Set(reportRecords.map(record => getFarmerGroupKey(record))).size) },
+          { label: 'Barangays', value: String(new Set(reportRecords.map(record => record.barangay || 'Unassigned')).size) },
+        ],
+        columns: registryReportColumns,
+        rows: reportRecords.map(record => ({
+          id: record.id,
+          cells: Object.fromEntries([
+            ['__pigId', record.computedPigId || ''],
+            ...activePrintColumns.map(item => [item.field.id, String(formatFieldValue(getFieldValue(record, item.field), item.field) ?? '')]),
+          ]),
+        })),
+        numbered: true,
+        signatories: [
+          { role: 'Prepared & Inspected by:', name: currentUser?.name || 'Authorized DA Inspector', title: 'Barangay Agricultural Focal Officer' },
+          { role: 'Attested & Approved by:', name: 'ENGR. ARNEL M. VASQUEZ', title: 'Municipal Agricultural Officer (MAO) - Hinunangan' },
+        ],
+        logos: orderedEnabledLogos(printLogos).map(logo => ({ imageUrl: logo.imageUrl, position: logo.position })),
+      };
+      if (kind === 'word') await exportReportWord(spec); else await exportReportExcel(spec);
+      setPrintValidationError(null);
+    } catch (error) {
+      setPrintValidationError(error instanceof Error ? `Export failed: ${error.message}` : 'Export failed.');
+    } finally {
+      setRegistryExporting(null);
+    }
+  };
   useEffect(() => {
     // Opening the print window starts from the barangay chosen in the page filters.
     if (showPrintModal) setPrintBarangay(selectedBarangay && selectedBarangay !== 'all' ? selectedBarangay : 'all');
@@ -4137,6 +4213,22 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
 
                 <button
                   type="button"
+                  onClick={() => void exportRegistryReport('word')}
+                  disabled={reportRecords.length === 0 || Boolean(registryExporting)}
+                  className="text-xs font-bold px-3 py-1.5 rounded-lg border border-blue-300 bg-white text-blue-800 hover:bg-blue-50 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                >
+                  <FileText className="w-3.5 h-3.5" /> {registryExporting === 'word' ? 'Preparing…' : 'Word'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void exportRegistryReport('excel')}
+                  disabled={reportRecords.length === 0 || Boolean(registryExporting)}
+                  className="text-xs font-bold px-3 py-1.5 rounded-lg border border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-50 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" /> {registryExporting === 'excel' ? 'Preparing…' : 'Excel'}
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     if (reportRecords.length === 0) {
                       setPrintValidationError('No records match this print selection. Select records or change the filters.');
@@ -4193,6 +4285,25 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                   </select>
                 </label>
                 <label className="inline-flex items-center gap-2 font-semibold text-stone-800">
+                  Paper
+                  <select aria-label="Paper size" value={registryPaper.paper} onChange={e => setRegistryPaper(previous => ({ ...previous, paper: e.target.value as ReportPageSettings['paper'] }))} className="min-h-9 rounded-lg border border-stone-300 bg-white px-2 text-xs">
+                    {REPORT_PAPERS.map(paper => <option key={paper} value={paper}>{PAPER_LABELS[paper]}</option>)}
+                  </select>
+                </label>
+                <label className="inline-flex items-center gap-2 font-semibold text-stone-800">
+                  Orientation
+                  <select aria-label="Orientation" value={registryPaper.orientation} onChange={e => setRegistryPaper(previous => ({ ...previous, orientation: e.target.value as ReportPageSettings['orientation'] }))} className="min-h-9 rounded-lg border border-stone-300 bg-white px-2 text-xs">
+                    <option value="landscape">Landscape</option>
+                    <option value="portrait">Portrait</option>
+                  </select>
+                </label>
+                <label className="inline-flex items-center gap-2 font-semibold text-stone-800">
+                  Margins
+                  <select aria-label="Margins" value={registryPaper.margins} onChange={e => setRegistryPaper(previous => ({ ...previous, margins: e.target.value as ReportPageSettings['margins'] }))} className="min-h-9 rounded-lg border border-stone-300 bg-white px-2 text-xs">
+                    {REPORT_MARGIN_OPTIONS.map(margin => <option key={margin} value={margin}>{MARGIN_LABELS[margin]}</option>)}
+                  </select>
+                </label>
+                <label className="inline-flex items-center gap-2 font-semibold text-stone-800">
                   Rows per page
                   <select value={printRowsPerPage} onChange={e => setPrintRowsPerPage(Number(e.target.value))} className="min-h-9 rounded-lg border border-stone-300 bg-white px-2 text-xs">
                     {PRINT_ROWS_PER_PAGE_OPTIONS.map(n => <option key={n} value={n}>{n}</option>)}
@@ -4217,13 +4328,19 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
             )}
 
             {/* Printable Content Area: one sheet per page, each with the official header */}
-            <div data-print-document="registry-report" className="printable-document registry-report space-y-6 bg-stone-200/70 p-4 text-xs text-stone-800 sm:p-6">
+            <FitPagePreview mode="width" className="bg-stone-200/70 p-4 sm:p-6">
+            <div data-print-document="registry-report" className="printable-document registry-report space-y-6 text-xs text-stone-800">
               {reportPages.map((page, pageIndex) => {
                 const isFirst = pageIndex === 0;
                 const isLast = pageIndex === reportPages.length - 1;
                 const pageBarangay = page.group || (printBarangay === 'all' ? 'All authorized barangays' : printBarangay);
                 return (
-                  <section key={`${page.group || 'all'}-${pageIndex}`} className="report-sheet mx-auto flex max-w-[13in] flex-col bg-white px-8 py-7 shadow-sm" aria-label={`Page ${pageIndex + 1} of ${reportPages.length}`}>
+                  <section
+                    key={`${page.group || 'all'}-${pageIndex}`}
+                    className="report-sheet mx-auto flex flex-col bg-white shadow-sm"
+                    style={{ width: registryGeometry.pageWidthPx, minHeight: registryGeometry.pageHeightPx, padding: registryGeometry.marginPx, ['--sheet-content-h' as string]: `${registryGeometry.contentHeightIn}in` }}
+                    aria-label={`Page ${pageIndex + 1} of ${reportPages.length}`}
+                  >
                     {/* Official Header (repeated on every page) */}
                     <header className="border-b-2 border-emerald-800 pb-3 text-center">
                       <div className="flex items-center justify-between gap-4">
@@ -4263,13 +4380,14 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                       </div>
                     )}
 
-                    <table className="mt-4 w-full border-collapse text-left text-[10px]">
+                    <table className="mt-4 w-full border-collapse text-left" style={{ tableLayout: 'fixed', width: '100%', fontSize: `${registryTableFit.fontPx}px`, lineHeight: 1.25 }} data-report-font={registryTableFit.fontPx}>
+                      <colgroup>{registryTableFit.widthsPct.map((pct, index) => <col key={index} style={{ width: `${pct}%` }} />)}</colgroup>
                       <thead className="bg-stone-100 font-bold text-stone-800">
                         <tr>
-                          <th className="w-8 border border-stone-400 px-1.5 py-1 text-center">#</th>
-                          <th className="border border-stone-400 px-1.5 py-1"><InterfaceText source="Pig ID Tag" /></th>
+                          <th className="border border-stone-400 text-center" style={{ padding: `${registryTableFit.padY}px ${registryTableFit.padX}px` }}>#</th>
+                          <th className="border border-stone-400" style={{ padding: `${registryTableFit.padY}px ${registryTableFit.padX}px` }}><InterfaceText source="Pig ID Tag" /></th>
                           {activePrintColumns.map(item => (
-                            <th key={item.field.id} className="border border-stone-400 px-1.5 py-1">{registryFieldLabel(item.field)}</th>
+                            <th key={item.field.id} className="border border-stone-400" style={{ padding: `${registryTableFit.padY}px ${registryTableFit.padX}px` }}>{registryFieldLabel(item.field)}</th>
                           ))}
                         </tr>
                       </thead>
@@ -4282,10 +4400,10 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                           </tr>
                         ) : page.rows.map((s, idx) => (
                           <tr key={s.id}>
-                            <td className="border border-stone-400 px-1.5 py-1 text-center font-mono text-stone-600">{page.firstRowNumber + idx}</td>
-                            <td className="border border-stone-400 px-1.5 py-1 font-mono font-bold text-emerald-950">{s.computedPigId}</td>
+                            <td className="border border-stone-400 text-center font-mono text-stone-600" style={{ padding: `${registryTableFit.padY}px ${registryTableFit.padX}px` }}>{page.firstRowNumber + idx}</td>
+                            <td className="border border-stone-400 font-mono font-bold text-emerald-950" style={{ padding: `${registryTableFit.padY}px ${registryTableFit.padX}px`, overflowWrap: 'anywhere' }}>{s.computedPigId}</td>
                             {activePrintColumns.map(item => (
-                              <td key={item.field.id} className="break-words border border-stone-400 px-1.5 py-1">
+                              <td key={item.field.id} className="border border-stone-400" style={{ padding: `${registryTableFit.padY}px ${registryTableFit.padX}px`, overflowWrap: 'anywhere', verticalAlign: 'top' }}>
                                 {formatFieldValue(getFieldValue(s, item.field), item.field)}
                               </td>
                             ))}
@@ -4317,6 +4435,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                 );
               })}
             </div>
+            </FitPagePreview>
           </div>
         </div>
       )}
