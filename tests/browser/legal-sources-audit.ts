@@ -13,7 +13,11 @@ const failed: string[] = []; page.on('requestfailed', r => { if (r.url().include
 await fixture(page, 'admin', { records: [] });
 await page.route(/\/api\/legal-documents(\?|$)/, r => r.fulfill({ json: { success: true, count: ALL_ASF_REGULATIONS.length, data: ALL_ASF_REGULATIONS } }));
 await page.goto(base + '/asf-ordinance'); await page.waitForTimeout(5000);
-for (const label of [/Municipal Ordinances \(1\)/, /Resolutions \(1\)/, /Provincial ASF Ordinances \(1\)/]) console.log(`listed ${label}:`, await page.getByRole('button', { name: label }).count() > 0);
+const filterOptions = await page.getByLabel('Filter legal documents').locator('option').allInnerTexts();
+console.log('filter dropdown:', filterOptions.join(' / '));
+await page.getByLabel('Filter legal documents').selectOption('resolution'); await page.waitForTimeout(500);
+console.log('resolution filter shows 376:', await page.getByText(/Resolution No\. 376/).count() > 0);
+await page.getByLabel('Filter legal documents').selectOption('all'); await page.waitForTimeout(300);
 await page.getByText(/Ordinance No\. 2025-59/).first().click(); await page.waitForTimeout(800);
 console.log('sections shown:', await page.getByText(/Baboyang Walang Amoy/).count() > 0, '| 100 m rule:', await page.getByText(/100 meters away from officially designated/).count() > 0);
 await page.getByRole('button', { name: /View Original Source/ }).first().click(); await page.waitForTimeout(1500);

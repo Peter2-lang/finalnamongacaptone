@@ -2,6 +2,7 @@ import { LocalizedFeedback } from '../../i18n/LocalizedFeedback';
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
 import React, { useState, useMemo } from 'react';
 import {
+  ChevronDown,
   FileText,
   Shield,
   AlertTriangle,
@@ -238,6 +239,17 @@ export const ASFOrdinanceModule: React.FC<ASFOrdinanceModuleProps> = ({
     }
   };
 
+  const isActiveDoc = (r: ASFRegulatoryDocument) => !r.isArchived && r.status !== 'archived';
+  const legalFilterOptions: Array<{ value: typeof categoryFilter; label: string; count: number }> = [
+    { value: 'all', label: 'All Documents', count: visibleRegulations.filter(isActiveDoc).length },
+    { value: 'ordinance', label: 'Municipal Ordinances', count: visibleRegulations.filter(r => r.type === 'municipal_ordinance' && isActiveDoc(r)).length },
+    { value: 'resolution', label: 'Resolutions', count: visibleRegulations.filter(r => (r.category === 'resolution' || r.type.includes('resolution')) && isActiveDoc(r)).length },
+    { value: 'provincial_ordinance', label: 'Provincial ASF Ordinances', count: visibleRegulations.filter(r => r.type === 'provincial_ordinance' && isActiveDoc(r)).length },
+    { value: 'executive_order', label: 'Municipal ASF Executive Orders', count: visibleRegulations.filter(r => r.type === 'municipal_eo' && isActiveDoc(r)).length },
+    { value: 'national_reference', label: 'National References', count: visibleRegulations.filter(r => (r.category === 'national_reference' || r.type.includes('order')) && isActiveDoc(r)).length },
+    { value: 'archived', label: 'Archived', count: visibleRegulations.filter(r => r.isArchived || r.status === 'archived').length },
+  ];
+
   return (
     <>
     <div className="space-y-6">
@@ -354,100 +366,24 @@ export const ASFOrdinanceModule: React.FC<ASFOrdinanceModuleProps> = ({
           </div>
         </div>
 
-        {/* Category Pills Filter */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs border-t border-stone-100 pt-3">
-          <span className="text-stone-400 font-semibold text-[11px] uppercase tracking-wider shrink-0 mr-1">
-            Filter View:
-          </span>
-          <button
-            type="button"
-            onClick={() => setCategoryFilter('all')}
-            className={`px-3 py-1.5 rounded-xl font-bold transition shrink-0 ${
-              categoryFilter === 'all'
-                ? 'bg-emerald-800 text-white shadow-xs'
-                : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-            }`}
-          >
-            All Documents ({visibleRegulations.filter(r => !r.isArchived && r.status !== 'archived').length})
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setCategoryFilter('ordinance')}
-            className={`px-3 py-1.5 rounded-xl font-bold transition shrink-0 flex items-center gap-1.5 ${
-              categoryFilter === 'ordinance'
-                ? 'bg-emerald-800 text-white shadow-xs'
-                : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-            }`}
-          >
-            <FileText className="w-3.5 h-3.5" /> Municipal Ordinances (
-            {visibleRegulations.filter(r => r.type === 'municipal_ordinance' && !r.isArchived && r.status !== 'archived').length})
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setCategoryFilter('resolution')}
-            className={`px-3 py-1.5 rounded-xl font-bold transition shrink-0 flex items-center gap-1.5 ${
-              categoryFilter === 'resolution'
-                ? 'bg-emerald-800 text-white shadow-xs'
-                : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-            }`}
-          >
-            <ScrollText className="w-3.5 h-3.5" /> Resolutions (
-            {visibleRegulations.filter(r => (r.category === 'resolution' || r.type.includes('resolution')) && !r.isArchived && r.status !== 'archived').length})
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setCategoryFilter('provincial_ordinance')}
-            className={`px-3 py-1.5 rounded-xl font-bold transition shrink-0 ${
-              categoryFilter === 'provincial_ordinance'
-                ? 'bg-emerald-800 text-white shadow-xs'
-                : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-            }`}
-          >
-            Provincial ASF Ordinances (
-            {visibleRegulations.filter(r => r.type === 'provincial_ordinance' && !r.isArchived && r.status !== 'archived').length})
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setCategoryFilter('executive_order')}
-            className={`px-3 py-1.5 rounded-xl font-bold transition shrink-0 ${
-              categoryFilter === 'executive_order'
-                ? 'bg-emerald-800 text-white shadow-xs'
-                : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-            }`}
-          >
-            Municipal ASF Executive Orders (
-            {visibleRegulations.filter(r => r.type === 'municipal_eo' && !r.isArchived && r.status !== 'archived').length})
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setCategoryFilter('national_reference')}
-            className={`px-3 py-1.5 rounded-xl font-bold transition shrink-0 flex items-center gap-1.5 ${
-              categoryFilter === 'national_reference'
-                ? 'bg-emerald-800 text-white shadow-xs'
-                : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-            }`}
-          >
-            <ShieldAlert className="w-3.5 h-3.5" /> National References (
-            {visibleRegulations.filter(r => (r.category === 'national_reference' || r.type.includes('order')) && !r.isArchived && r.status !== 'archived').length})
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setCategoryFilter('archived')}
-            className={`px-3 py-1.5 rounded-xl font-bold transition shrink-0 flex items-center gap-1.5 ${
-              categoryFilter === 'archived'
-                ? 'bg-stone-800 text-white shadow-xs'
-                : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-            }`}
-          >
-            <Archive className="w-3.5 h-3.5" /> Archived (
-            {visibleRegulations.filter(r => r.isArchived || r.status === 'archived').length})
-          </button>
+        {/* Category filter (dropdown) */}
+        <div className="border-t border-stone-100 pt-3 text-xs">
+          <label className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+            <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wider text-stone-500">Filter view</span>
+            <span className="relative w-full sm:max-w-md">
+              <select
+                aria-label="Filter legal documents"
+                value={categoryFilter}
+                onChange={event => setCategoryFilter(event.target.value as typeof categoryFilter)}
+                className="min-h-11 w-full cursor-pointer appearance-none rounded-xl border border-emerald-300 bg-emerald-50 py-2 pl-3.5 pr-10 text-sm font-bold text-emerald-950 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              >
+                {legalFilterOptions.map(option => (
+                  <option key={option.value} value={option.value}>{option.label} ({option.count})</option>
+                ))}
+              </select>
+              <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-800" />
+            </span>
+          </label>
         </div>
       </div>
 
