@@ -1,0 +1,20 @@
+import { chromium } from '@playwright/test';
+import { fixture } from './support/sessionFixture';
+import { INITIAL_REGISTRY_FORM_SCHEMA } from '../../src/data/initialFormSchema';
+// Swine Records table: every column header appears once (with the registry form's fields loaded).
+const base = process.argv[2] || 'http://127.0.0.1:4173';
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
+const page = await (await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1600, height: 900 } })).newPage();
+await page.addInitScript('window.__name=(f)=>f;');
+const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
+const records = [{ id: '00000000-0000-4000-8000-000000000001', pigIdTag: 'HIN-2026-0001', farmerName: 'JUAN DELA CRUZ', farmerContact: '+639171234567', barangay: 'Ambacon', breed: 'Large White', gender: 'female', swineType: 'grower', status: 'healthy', isArchived: false, birthDate: '2026-07-01', registeredAt: '2026-12-16T00:00:00Z' }];
+await fixture(page, 'admin', { records });
+await page.route(/registry[-_]schema|registry_form_schema/, r => r.fulfill({ json: { success: true, data: INITIAL_REGISTRY_FORM_SCHEMA } }));
+await page.goto(base + '/records'); await page.waitForTimeout(5000);
+const headers = (await page.locator('table thead th').allInnerTexts()).map(t => t.replace(/\s+/g, ' ').trim()).filter(Boolean);
+const norm = (t: string) => t.toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+const dupes = headers.filter((h, i) => headers.findIndex(x => norm(x) === norm(h)) !== i);
+console.log('headers:', headers.join(' | '));
+console.log('duplicates:', dupes, '| breed/sex/contact/rsbsa extra:', headers.filter(h => /swine breed|gender|contact number|rsbsa|ready for take/i.test(h)));
+console.log('errors:', errors.filter(e => !/auditfixture|websocket/i.test(e)).slice(0, 3));
+await browser.close();

@@ -50,6 +50,61 @@ export const RECORD_CARD_FIELD_IDS = new Set([
   ...RECORD_SUMMARY_FIELD_IDS, 'fld_contact_phone', 'fld_residential_address', 'fld_farm_name',
   'fld_capacity', 'fld_farm_classification',
 ]);
+/**
+ * Fields the Swine Records table already shows in its fixed columns: Pig ID, Farmer (with contact),
+ * Breed, Sex, Barangay, Birth Date/Age, Weight, Swine Type, Farm Scale and Status (with Ready).
+ */
+export const RECORD_TABLE_FIELD_IDS = new Set([
+  'fld_ear_tag', 'fld_farmer_name', 'fld_contact_phone', 'fld_barangay', 'fld_birth_date', 'fld_breed',
+  'fld_gender', 'fld_weight_kg', 'fld_swine_category', 'fld_farm_classification', 'fld_ready_to_sell', 'fld_rsbsa_id',
+]);
+const RECORD_TABLE_FIELD_KEYS = new Set([
+  'pig_id_tag', 'computed_pig_id', 'ear_tag', 'ear_tag_no', 'ear_tag_microchip_id', 'farmer', 'farmer_name', 'farmer_full_name',
+  'contact', 'contact_number', 'farmer_contact', 'barangay', 'barangay_location', 'breed', 'swine_breed', 'sex', 'gender',
+  'gender_castration_status', 'birth_date', 'date_of_birth', 'estimated_farrowing_birth_date', 'age', 'weight', 'weight_kg',
+  'live_weight_kg', 'estimated_weight', 'actual_weight', 'swine_type', 'swine_category', 'swine_classification_stage',
+  'farm_scale', 'farm_classification', 'asf_zone', 'status', 'ready_to_sell', 'ready_for_takeoff_commercial_sale',
+]);
+const normalizedLabel = (field: RegistryFormField) => (field.label || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * Extra (admin-configured) columns for the Swine Records table: fields not already shown in a fixed
+ * column, not retired, and each label only once.
+ */
+/** Labels of the table's fixed columns (a custom field with the same name would be a second copy). */
+const RECORD_TABLE_FIXED_LABELS = [
+  'pig id tag', 'pig id', 'ear tag', 'farmer', 'farmer name', 'farmer full name', 'contact', 'contact number', 'breed', 'swine breed',
+  'sex', 'gender', 'barangay', 'barangay location', 'birth date', 'date of birth', 'age', 'est weight', 'estimated weight',
+  'actual weight', 'weight', 'weight kg', 'live weight kg', 'swine type', 'type', 'farm scale', 'asf zone', 'status', 'ready to sell',
+];
+
+export function recordTableExtraColumns<T extends { field: RegistryFormField; fieldKey: string }>(items: T[]): T[] {
+  const seen = new Set<string>(RECORD_TABLE_FIXED_LABELS);
+  return items.filter(item => {
+    const key = (item.fieldKey || getFieldKey(item.field)).toLowerCase();
+    if (RECORD_TABLE_FIELD_IDS.has(item.field.id) || RECORD_TABLE_FIELD_KEYS.has(key) || isRetiredRegistryField(item.field)) return false;
+    const label = normalizedLabel(item.field) || key;
+    if (seen.has(label)) return false;
+    seen.add(label);
+    return true;
+  });
+}
+
+/**
+ * Columns offered when printing records: the Pig ID Tag is always the first printed column, so the
+ * ear-tag field is not offered again; retired fields are left out; each label once.
+ */
+export function recordPrintColumns<T extends { field: RegistryFormField; fieldKey: string }>(items: T[]): T[] {
+  const seen = new Set<string>();
+  return items.filter(item => {
+    if (isRetiredRegistryField(item.field) || isAutoAssignedTagField(item.field)) return false;
+    const label = normalizedLabel(item.field) || (item.fieldKey || getFieldKey(item.field)).toLowerCase();
+    if (seen.has(label)) return false;
+    seen.add(label);
+    return true;
+  });
+}
+
 /** True when the field is shown elsewhere already or retired. */
 export function isDuplicateOrRetiredField(field: RegistryFormField, shownIds: Set<string>): boolean {
   return shownIds.has(field.id) || isRetiredRegistryField(field);
