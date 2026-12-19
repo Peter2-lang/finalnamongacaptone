@@ -18,6 +18,7 @@ import { resolveSwineReadFilters, agentMayReadSwine } from './swineReadScope.ts'
 import { canArchiveSwineRecord, canPermanentlyDeleteSwineRecord } from './swineArchivePermissions.ts';
 import { hasBundledSourceAttachment, hasVerifiableSourceAttachment, insertBundledLegalDocuments, isLegalDocument, mutateLegalDocument } from '../db/legalDocuments.ts';
 import { VERIFIED_LEGAL_DOCUMENTS } from '../data/verifiedLegalDocuments.ts';
+import { messageFilePrefix, messageFileProblem, messageFileType, messageFilesOf, safeMessageFileName, sanitizeMessageFiles } from '../utils/messageFiles.ts';
 import express from 'express';
 import { getDatabaseDiagnostic, getDatabaseRootCauseMessage } from '../db/diagnostics.ts';
 import { getDatabaseConnectionInfo, getDatabasePoolConfig } from '../db/poolConfig.ts';
@@ -37,7 +38,7 @@ import { getCertificateTemplates, saveCertificateTemplate } from '../db/certific
 import { filterCertificateTemplatesForUser, isCertificateTemplateIssuable } from '../utils/certificateTemplateFilters.ts';
 import { formatCertificateTemplateDatabaseError } from '../utils/certificateTemplateDatabaseError.ts';
 import { getAllUsers, getUserByAuthUserId, getUserByUsernameOrEmail, insertUserProfile, upsertUser, deleteUserByUid } from '../db/users.ts';
-import { getAllMessages, createMessage, markMessageRead, deleteMessageById } from '../db/messages.ts';
+import { getAllMessages, createMessage, markMessageRead, deleteMessageById, hideMessageForUser } from '../db/messages.ts';
 import { getAllMedia, insertMedia, deleteMediaById } from '../db/media.ts';
 import { getStoredSystemSetting, getSystemSetting, setSystemSetting } from '../db/settings.ts';
 import { pool } from '../db/index.ts';
@@ -1471,6 +1472,25 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
   app.post('/api/storage/upload-url', async (req, res) => {
     const user = getUserSecurityContext(req);
     const { target, fileName, mimeType, documentId } = req.body || {};
+    if (target === 'message-file') {
+      // Files sent with messages: private bucket, in the sender's own folder.
+      if (!user.isAuthenticated || !user.userId || !['super_admin', 'admin', 'focal'].includes(user.role)) {
+        return res.status(403).json({ success: false, error: 'This account cannot send files.' });
+      }
+      if (!supabaseAdminClient) return res.status(503).json({ success: false, error: 'File storage is unavailable.' });
+      const size = Number(req.body?.size);
+      const problem = typeof fileName === 'string' ? messageFileProblem({ name: fileName, size }) : 'Choose a file.';
+      if (problem) return res.status(400).json({ success: false, error: problem });
+      const filePath = `${messageFilePrefix(user.userId)}${randomUUID()}-${safeMessageFileName(fileName)}`;
+      try {
+        const signed = await supabaseAdminClient.storage.from('documents').createSignedUploadUrl(filePath);
+        if (signed.error) throw signed.error;
+        return res.json({ success: true, bucket: 'documents', filePath, token: signed.data.token, mimeType: messageFileType(fileName) });
+      } catch (error) {
+        console.error('[messages] unable to prepare file upload', error);
+        return res.status(503).json({ success: false, error: 'Unable to prepare the file upload.' });
+      }
+    }
     if (target === 'certificate-template') {
       if (!user.isAdmin) return res.status(403).json({ success: false, error: 'Only administrators can import certificate templates.' });
       if (!supabaseAdminClient) return res.status(503).json({ success: false, error: 'Supabase Storage is unavailable.' });
@@ -2827,9 +2847,14 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
   app.post('/api/messages', async (req, res) => {
     const user = getUserSecurityContext(req);
     let payload = req.body;
-    if (!payload || ![payload.message, payload.content, payload.body].some(value => typeof value === 'string' && value.trim())) {
-      return res.status(400).json({ success: false, error: 'Message content is required.' });
+    const files = sanitizeMessageFiles(payload?.attachments, user.userId);
+    if (!payload || (![payload.message, payload.content, payload.body].some(value => typeof value === 'string' && value.trim()) && !files.length)) {
+      return res.status(400).json({ success: false, error: 'Write a message or attach a file.' });
     }
+    if (Array.isArray(payload.attachments) && payload.attachments.length && files.length !== Math.min(payload.attachments.length, 5)) {
+      return res.status(400).json({ success: false, error: 'One or more attached files are invalid. Attach them again.' });
+    }
+    payload = { ...payload, attachments: files };
     try { payload = authorizeMessagePayload(payload, user); }
     catch (error) { return res.status(403).json({success:false,error:(error as Error).message}); }
 
@@ -2864,14 +2889,44 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
     }
   });
 
+  app.get('/api/messages/:id/files/:fileId', async (req, res) => {
+    const user = getUserSecurityContext(req);
+    if (!user.isAuthenticated || !user.userId) return res.status(401).json({ success: false, error: 'Sign in to open files.' });
+    if (!supabaseAdminClient) return res.status(503).json({ success: false, error: 'File storage is unavailable.' });
+    try {
+      const visible = await getAllMessages({ role: user.role, barangay: user.assignedBarangay, userId: user.userId });
+      const message = visible.find(item => item.id === req.params.id);
+      if (!message) return res.status(404).json({ success: false, error: 'Message not found in your scope.' });
+      const file = messageFilesOf(message).find(item => item.id === req.params.fileId);
+      if (!file || !file.path.startsWith('message-files/') || file.path.includes('..')) return res.status(404).json({ success: false, error: 'File not found.' });
+      const signed = await supabaseAdminClient.storage.from('documents').createSignedUrl(file.path, 10 * 60, { download: file.name });
+      if (signed.error) throw signed.error;
+      return res.json({ success: true, data: { url: signed.data.signedUrl, name: file.name } });
+    } catch (error) {
+      console.error('[messages] unable to open file', error);
+      return res.status(503).json({ success: false, error: 'The file could not be opened.' });
+    }
+  });
+
   app.delete('/api/messages/:id', async (req, res) => {
     const user = getUserSecurityContext(req);
     if (!user.isAuthenticated) {
       return res.status(401).json({ success: false, error: 'Authentication required to delete messages.' });
     }
     const { id } = req.params;
+    if (req.query.scope === 'me') {
+      // Delete for me: anyone who can see the message may remove it from their own inbox.
+      try {
+        const visible = await getAllMessages({ role: user.role, barangay: user.assignedBarangay, userId: user.userId });
+        if (!visible.some(message => message.id === id)) return res.status(404).json({ success: false, error: 'Message not found in your scope.' });
+        if (!await hideMessageForUser(id, user.userId)) throw new Error('Message could not be removed.');
+        return res.json({ success: true, message: 'Message removed from your inbox.' });
+      } catch {
+        return res.status(500).json({ success: false, error: 'Failed to remove message.' });
+      }
+    }
     try {
-      const allMsgs = await getAllMessages({ role: 'admin', userId: user.userId });
+      const allMsgs = await getAllMessages({ role: 'admin', userId: user.userId, includeHidden: true });
       const target = allMsgs.find(m => m.id === id);
       if (!target) return res.status(404).json({success:false,error:'Message not found.'});
       if (target && !user.isAdmin) {
@@ -2880,6 +2935,10 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
         }
       }
       if (!await deleteMessageById(id)) throw new Error('Message could not be deleted.');
+      const paths = messageFilesOf(target).map(file => file.path).filter(path => path.startsWith('message-files/'));
+      if (paths.length && supabaseAdminClient) {
+        await supabaseAdminClient.storage.from('documents').remove(paths).catch(error => console.warn('[messages] attached files not removed', error));
+      }
       return res.json({ success: true, message: 'Message deleted.' });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: 'Failed to delete message.' });

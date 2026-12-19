@@ -638,6 +638,7 @@ export interface MessageItem {
   createdAt?: string;
   timestamp?: string;
   readBy?: string[]; // user ids that read this message
+  hiddenBy?: string[]; // user ids that deleted this message from their own inbox
   isRead?: boolean;
   attachments?: unknown[];
 }

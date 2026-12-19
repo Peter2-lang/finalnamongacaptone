@@ -22,6 +22,7 @@ export function mapDbToMessage(row: any, userId?: string): MessageItem {
     body: row.text,
     priority: ['normal','advisory','urgent'].includes(metadata.priority) ? metadata.priority : 'normal',
     readBy,
+    hiddenBy: Array.isArray(metadata.hiddenBy) ? metadata.hiddenBy.filter((id: unknown): id is string => typeof id === 'string') : [],
     // Legacy global read state remains readable, while new reads are user-specific.
     isRead: Boolean(row.isRead) || Boolean(userId && (readBy.includes(userId) || row.senderId === userId)),
     attachments: Array.isArray(row.attachments) ? row.attachments : Array.isArray(metadata.files) ? metadata.files : [],
@@ -30,10 +31,12 @@ export function mapDbToMessage(row: any, userId?: string): MessageItem {
   };
 }
 
-export async function getAllMessages(filter?: { role?: string; barangay?: string; userId?: string }): Promise<MessageItem[]> {
+export async function getAllMessages(filter?: { role?: string; barangay?: string; userId?: string; includeHidden?: boolean }): Promise<MessageItem[]> {
   try {
     const rows = await db.select().from(messages).orderBy(desc(messages.createdAt));
     let list = rows.map(row => mapDbToMessage(row, filter?.userId));
+    // "Delete for me": a message a user removed from their inbox stays hidden for that user only.
+    if (filter?.userId && !filter.includeHidden) list = list.filter(m => !m.hiddenBy?.includes(filter.userId!));
 
     if (filter?.role && filter.role !== 'admin' && filter.role !== 'super_admin') {
       list = list.filter(m => {
@@ -103,6 +106,29 @@ export async function markMessageRead(id: string, userId: string): Promise<boole
     return result.length > 0;
   } catch (err) {
     console.error('Database query error in markMessageRead:', err);
+    return false;
+  }
+}
+
+/** Removes a message from one user's inbox only ("Delete for me"); others still see it. */
+export async function hideMessageForUser(id: string, userId: string): Promise<boolean> {
+  if (!userId) return false;
+  try {
+    const hiddenBy = sql`(CASE WHEN jsonb_typeof(${messages.attachments}->'hiddenBy') = 'array'
+          THEN ${messages.attachments}->'hiddenBy' ELSE '[]'::jsonb END)`;
+    const result = await db.update(messages).set({
+      attachments: sql`jsonb_set(
+        CASE WHEN jsonb_typeof(${messages.attachments}) = 'object'
+          THEN ${messages.attachments} ELSE '{}'::jsonb END,
+        '{hiddenBy}',
+        CASE WHEN ${hiddenBy} @> jsonb_build_array(${userId}::text) THEN ${hiddenBy}
+          ELSE ${hiddenBy} || jsonb_build_array(${userId}::text) END,
+        true
+      )`,
+    }).where(eq(messages.id, id)).returning({ id: messages.id });
+    return result.length > 0;
+  } catch (err) {
+    console.error('Database query error in hideMessageForUser:', err);
     return false;
   }
 }

@@ -1,5 +1,20 @@
 import { supabase } from '../lib/supabase.ts';
 import { requestJson } from './http.ts';
+import { messageFileProblem, messageFileType, type MessageFile } from '../utils/messageFiles.ts';
+
+/** Uploads a file to send with a message (private storage, sender's own folder). */
+export async function uploadMessageFileDirect(file: File): Promise<MessageFile> {
+  if (!supabase) throw new Error('File storage is not configured.');
+  const problem = messageFileProblem(file);
+  if (problem) throw new Error(problem);
+  const mimeType = messageFileType(file.name)!;
+  const ticket = await requestJson<{ bucket: string; filePath: string; token: string }>('/api/storage/upload-url', {
+    method: 'POST', body: JSON.stringify({ target: 'message-file', fileName: file.name, mimeType, size: file.size }),
+  });
+  const result = await supabase.storage.from(ticket.bucket).uploadToSignedUrl(ticket.filePath, ticket.token, file, { contentType: mimeType });
+  if (result.error) throw new Error(`Unable to upload "${file.name}": ${result.error.message}`);
+  return { id: `f${Math.random().toString(36).slice(2, 10)}`, name: file.name, mimeType, size: file.size, path: ticket.filePath };
+}
 
 export async function uploadImageDirect(file: File, target: 'certificate' | 'landing' | 'media'): Promise<string> {
   if (!supabase) throw new Error('Supabase Storage is not configured.');

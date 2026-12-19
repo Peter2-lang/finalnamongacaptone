@@ -1,6 +1,7 @@
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
 import React, { useState, useEffect } from 'react';
 import {
+  ChevronDown,
   Globe,
   Layout,
   Megaphone,
@@ -333,41 +334,30 @@ export const ManageLandingPage: React.FC<ManageLandingPageProps> = ({
                 viewMode === 'split' ? 'xl:col-span-6 2xl:col-span-6 min-w-0' : 'w-full'
               }`}
             >
-              {/* Tab Navigation Menu (Single row scrollable with quick arrows) */}
-              <div className="bg-white p-2 rounded-2xl border border-slate-200/90 shadow-2xs">
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin scroll-smooth">
-                  {CMS_NAV_TABS.map((tab, idx) => {
-                    const IconComponent = tab.icon;
-                    const isActive = activeTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveTab(tab.id);
-                          setMediaPickerTarget(null);
-                        }}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 active:scale-[0.98] ${
-                          isActive
-                            ? 'bg-emerald-800 text-white shadow-2xs font-black'
-                            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                        }`}
-                      >
-                        <IconComponent className="w-3.5 h-3.5 shrink-0" />
-                        <span>{tab.label}</span>
-                        {tab.badge && (
-                          <span
-                            className={`px-1.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider ${
-                              isActive ? 'bg-emerald-950 text-emerald-300' : 'bg-slate-100 text-slate-600 border border-slate-200'
-                            }`}
-                          >
-                            {tab.badge}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
+              {/* Section picker (dropdown) */}
+              <div className="bg-white p-3 rounded-2xl border border-slate-200/90 shadow-2xs">
+                <label className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+                  <span className="shrink-0 text-[11px] font-black uppercase tracking-wider text-slate-600">Section</span>
+                  <span className="relative min-w-0 flex-1">
+                    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-emerald-800">
+                      {React.createElement(CMS_NAV_TABS.find(t => t.id === activeTab)?.icon || Layers, { className: 'h-4 w-4' })}
+                    </span>
+                    <select
+                      aria-label="Landing page section"
+                      value={activeTab}
+                      onChange={event => {
+                        setActiveTab(event.target.value as CmsTabId);
+                        setMediaPickerTarget(null);
+                      }}
+                      className="min-h-11 w-full cursor-pointer appearance-none rounded-xl border border-emerald-300 bg-emerald-50 py-2 pl-10 pr-10 text-sm font-bold text-emerald-950 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    >
+                      {CMS_NAV_TABS.map(tab => (
+                        <option key={tab.id} value={tab.id}>{tab.label}{tab.badge ? ` (${tab.badge})` : ''}</option>
+                      ))}
+                    </select>
+                    <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-800" />
+                  </span>
+                </label>
               </div>
 
               {/* Split View Quick Action Bar (Always visible on top of active form) */}
