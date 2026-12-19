@@ -605,8 +605,11 @@ body {
   .dashboard-metrics [class*="uppercase"] { font-size: 10px; letter-spacing: .09em; }
 
   .landing-redesign { isolation: isolate; }
-  .landing-redesign > .pointer-events-none { opacity: .055; }
-  .landing-redesign > .relative { background: #f6f7f0ed; }
+  /* The CMS interface background shows as configured (photo, overlay, blur, brightness);
+     without one the page keeps its plain light surface. */
+  .landing-redesign:not([data-has-background="true"]) > .relative { background: #f6f7f0ed; }
+  /* With a photo, a light veil keeps text readable while the photo still shows through. */
+  .landing-redesign[data-has-background="true"] > .relative { background: #f6f7f0b8; }
   .landing-redesign section { scroll-margin-top: 90px; }
   .landing-hero { padding-top: 32px; }
   .landing-hero-panel { min-height: 540px; display: flex; align-items: center; border-radius: 20px; border-color: #ffffff30; box-shadow: 0 18px 40px #1d3c2520; }

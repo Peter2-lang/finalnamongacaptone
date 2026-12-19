@@ -2,6 +2,8 @@ import {StrictMode} from 'react';
 import { installGoogleQuotaBannerGuard, markGoogleMapsUnavailable } from './utils/googleMapsQuota';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
+import { LandingPreviewFrame } from './components/admin/landing/LandingPreviewFrame';
+import { isLandingPreviewFrameUrl } from './components/admin/landing/landingPreviewProtocol';
 import { LanguageProvider } from './context/LanguageContext';
 import { OfflineProvider } from './context/OfflineContext';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
@@ -59,7 +61,7 @@ createRoot(document.getElementById('root')!).render(
     <ErrorBoundary>
       <LanguageProvider>
         <OfflineProvider>
-          <App />
+          {isLandingPreviewFrameUrl(window.location.search) && window.parent !== window ? <LandingPreviewFrame /> : <App />}
         </OfflineProvider>
       </LanguageProvider>
     </ErrorBoundary>
