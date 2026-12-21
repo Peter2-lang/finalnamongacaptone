@@ -4,6 +4,7 @@ import { FarmerSwineError, getRegistrationFarmer, registerFarmerSwine } from '..
 import { loadRegistryRealtimeCapability } from './registryRealtime.ts';
 import { loadPublicRegistrySummary } from './publicRegistry.ts';
 import { computeAsfZones } from '../utils/asfZoning.ts';
+import { planAutoPins } from '../utils/autoPin.ts';
 import { BARANGAY_NEIGHBORS } from '../data/barangayNeighbors.ts';
 import { assistantErrorCode, assistantErrorMessage } from './assistantErrors.ts';
 import { answerAssistant, AssistantDataError, type Generate } from './assistantEngine.ts';
@@ -2206,6 +2207,60 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
   };
 
   app.post('/api/swine-records/import', handleBatchImportSwine);
+
+  // Approximate farm pins for swine without GPS: a point inside the record's own barangay, one
+  // pin per farm. Records that already have GPS are never changed. POST {apply:false} previews.
+  app.post('/api/admin/gis/auto-pin', async (req, res) => {
+    const user = getUserSecurityContext(req);
+    if (!user.isAdmin) return res.status(403).json({ success: false, error: 'Only administrators can pin farms on the map.' });
+    try {
+      const result = await pool.query(`SELECT id::text AS id, farmer_id::text AS "farmerId", farmer_name AS "farmerName", barangay,
+          custom_fields->>'latitude' AS latitude, custom_fields->>'longitude' AS longitude
+        FROM swine_records WHERE is_archived = FALSE`);
+      const plan = planAutoPins(result.rows);
+      const summary = {
+        records: plan.updates.length, farms: plan.farms, alreadyLocated: plan.alreadyLocated,
+        byBarangay: plan.byBarangay, skipped: plan.skipped.slice(0, 50), skippedCount: plan.skipped.length,
+      };
+      if (req.body?.apply !== true) return res.json({ success: true, preview: true, ...summary });
+
+      const pinnedBy = user.username || 'Administrator';
+      const pinnedAt = new Date().toISOString();
+      const client = await pool.connect();
+      let updated = 0;
+      try {
+        await client.query('BEGIN');
+        for (let start = 0; start < plan.updates.length; start += 500) {
+          const chunk = plan.updates.slice(start, start + 500).map(update => ({
+            id: update.id, lat: update.latitude, lng: update.longitude, prev: update.previousLatitude,
+          }));
+          // The latitude must still be what was planned: a real GPS saved meanwhile is never overwritten.
+          const outcome = await client.query(`UPDATE swine_records s
+              SET custom_fields = coalesce(s.custom_fields, '{}'::jsonb) || jsonb_build_object(
+                'latitude', v.lat, 'longitude', v.lng,
+                'gpsAutoPinned', jsonb_build_object('latitude', v.lat, 'longitude', v.lng, 'at', $2::text, 'by', $3::text,
+                  -- Keep any unusable coordinates that were replaced, for traceability.
+                  'previous', jsonb_build_object('latitude', s.custom_fields->'latitude', 'longitude', s.custom_fields->'longitude')))
+            FROM jsonb_to_recordset($1::jsonb) AS v(id uuid, lat float8, lng float8, prev text)
+            WHERE s.id = v.id AND s.is_archived = FALSE
+              AND coalesce(s.custom_fields->>'latitude', '') = coalesce(v.prev, '')`,
+            [JSON.stringify(chunk), pinnedAt, pinnedBy]);
+          updated += outcome.rowCount || 0;
+        }
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+      console.info('[gis] auto-pinned swine without GPS', { updated, farms: plan.farms, by: pinnedBy });
+      return res.json({ success: true, preview: false, ...summary, updated });
+    } catch (error) {
+      console.error('[gis] auto-pin failed', error);
+      return res.status(500).json({ success: false, error: 'Unable to pin farms. No record was changed.' });
+    }
+  });
   app.post('/api/swine/import', handleBatchImportSwine);
 
   // =========================================================================
