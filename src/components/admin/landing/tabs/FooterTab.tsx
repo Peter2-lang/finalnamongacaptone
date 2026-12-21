@@ -34,7 +34,7 @@ const PRESET_FOOTER_LOGOS: Array<{ name: string; url: string; altText: string }>
   },
   {
     name: 'Department of Agriculture (DA)',
-    url: 'https://images.unsplash.com/photo-1541888946425-d0fbb186c5f7?auto=format&fit=crop&w=200&q=80',
+    url: 'https://images.unsplash.com/photo-1604848698030-c434ba08ece1?auto=format&fit=crop&w=200&q=80',
     altText: 'Department of Agriculture Seal',
   },
   {

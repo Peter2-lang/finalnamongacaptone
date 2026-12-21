@@ -1,5 +1,5 @@
 import { InterfaceText, translateInterfaceText } from '../../i18n/interfaceText';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   ShieldCheck,
   Users,
@@ -39,6 +39,7 @@ import { landingCmsService, DEFAULT_LEGAL_DOCUMENTS_CONFIG } from '../../service
 import { storageService } from '../../services/storageService';
 import { OfficialSealBadge } from '../common/OfficialSeals';
 import { PWAInstallButton } from '../common/PWAInstallButton';
+import { resolveLandingAnchor, replaceDeadLandingImages, isPlaceholderVideoUrl } from '../../utils/landingLinks';
 
 interface LandingPageProps {
   swineList?: SwineRecord[];
@@ -86,7 +87,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     return () => { clearInterval(cmsTimer); window.removeEventListener('focus', loadLiveConfig); window.removeEventListener('da_landing_cms_updated', handleUpdate); };
   }, []);
 
-  const cmsConfig = overrideCmsConfig || publishedConfig;
+  const cmsConfig = useMemo(() => replaceDeadLandingImages(overrideCmsConfig || publishedConfig), [overrideCmsConfig, publishedConfig]);
   const [viewportWidth, setViewportWidth] = useState(() => (typeof window === 'undefined' ? 1280 : window.innerWidth));
   useEffect(() => {
     const onResize = () => setViewportWidth(window.innerWidth);
@@ -117,7 +118,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   // Legal Ordinances Modal & Search State
   const [selectedOrdinance, setSelectedOrdinance] = useState<ASFRegulatoryDocument | null>(null);
   const [legalDocSearch, setLegalDocSearch] = useState('');
-  const allLegalDocuments = storageService.getAsfRegulations();
+  const [allLegalDocuments, setAllLegalDocuments] = useState<ASFRegulatoryDocument[]>(() => storageService.getAsfRegulations());
+  // Public visitors have no cached legal documents, so load the verified list from the public API.
+  useEffect(() => {
+    let disposed = false;
+    storageService.fetchAsfRegulationsFromApi()
+      .then(documents => { if (!disposed && Array.isArray(documents)) setAllLegalDocuments(documents); })
+      .catch(error => { console.warn('Unable to load published legal documents:', error); });
+    return () => { disposed = true; };
+  }, []);
 
   const legalLandingConfig = cmsConfig.legalDocumentsConfig || DEFAULT_LEGAL_DOCUMENTS_CONFIG;
 
@@ -230,8 +239,54 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     bodyFont: 'system-ui',
   };
 
+  // Make every in-page link work, including legacy CMS anchors (#explore, #market, #admin, ...).
+  const handleLandingLinkClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const anchor = (event.target as HTMLElement | null)?.closest?.('a[href^="#"]') as HTMLAnchorElement | null;
+    if (!anchor || !event.currentTarget.contains(anchor)) return;
+    const ids = new Set(Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[id]')).map(element => element.id));
+    const action = resolveLandingAnchor(anchor.getAttribute('href'), ids);
+    if (!action) return;
+    event.preventDefault();
+    if (action.type === 'login') {
+      if (!isEmbeddedPreview) onOpenLogin();
+      return;
+    }
+    if (action.type === 'top') {
+      if (isEmbeddedPreview) event.currentTarget.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+      }
+      return;
+    }
+    if (action.type === 'scroll') {
+      const target = event.currentTarget.querySelector<HTMLElement>(`#${CSS.escape(action.id)}`);
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (!isEmbeddedPreview && target) window.history.replaceState(window.history.state, '', `#${action.id}`);
+    }
+  }, [isEmbeddedPreview, onOpenLogin]);
+
+  const scrollToLegalDocuments = () => {
+    document.getElementById('landing-legal-documents')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  // Escape closes whichever landing dialog is open.
+  useEffect(() => {
+    if (!selectedBarangayDetail && !selectedVideo && !selectedOrdinance) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setSelectedBarangayDetail(null);
+      setSelectedVideo(null);
+      setSelectedOrdinance(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedBarangayDetail, selectedVideo, selectedOrdinance]);
+
   return (
     <div
+      onClickCapture={handleLandingLinkClick}
       data-has-background={hasBackground ? 'true' : 'false'}
       className={`landing-redesign relative overflow-x-clip ${isEmbeddedPreview ? 'w-full overflow-hidden' : 'min-h-screen'} text-stone-900 selection:bg-emerald-500 selection:text-white`}
       style={{
@@ -531,7 +586,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   return (
                     <div
                       key={bg.id}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`${bg.name} biosecurity details`}
                       onClick={() => setSelectedBarangayDetail(bg)}
+                      onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedBarangayDetail(bg); } }}
                       className="bg-white/95 backdrop-blur-md rounded-2xl p-4 border border-stone-200 shadow-xs hover:border-emerald-400 hover:shadow-md transition cursor-pointer flex flex-col justify-between group"
                     >
                       <div className="space-y-2.5">
@@ -982,29 +1041,29 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
 
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <div className="p-4 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 text-center">
+                <button type="button" onClick={scrollToLegalDocuments} className="p-4 rounded-2xl bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/15 text-center cursor-pointer transition">
                   <span className="text-2xl sm:text-3xl font-black text-amber-300 block">See source</span>
                   <span className="text-xs font-bold text-white block mt-0.5">Backyard Piggery</span>
                   <span className="text-[10px] text-emerald-200 block">Verified residential setback provisions</span>
-                </div>
+                </button>
 
-                <div className="p-4 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 text-center">
+                <button type="button" onClick={scrollToLegalDocuments} className="p-4 rounded-2xl bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/15 text-center cursor-pointer transition">
                   <span className="text-2xl sm:text-3xl font-black text-amber-300 block">See source</span>
                   <span className="text-xs font-bold text-white block mt-0.5">Commercial Piggery</span>
                   <span className="text-[10px] text-emerald-200 block">Verified commercial setback provisions</span>
-                </div>
+                </button>
 
-                <div className="p-4 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 text-center">
+                <button type="button" onClick={scrollToLegalDocuments} className="p-4 rounded-2xl bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/15 text-center cursor-pointer transition">
                   <span className="text-2xl sm:text-3xl font-black text-amber-300 block">See source</span>
                   <span className="text-xs font-bold text-white block mt-0.5">Water Bodies</span>
                   <span className="text-[10px] text-emerald-200 block">Verified water protection provisions</span>
-                </div>
+                </button>
 
-                <div className="p-4 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 text-center">
+                <button type="button" onClick={scrollToLegalDocuments} className="p-4 rounded-2xl bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/15 text-center cursor-pointer transition">
                   <span className="text-2xl sm:text-3xl font-black text-amber-300 block">See source</span>
                   <span className="text-xs font-bold text-white block mt-0.5">Penal Fines</span>
                   <span className="text-[10px] text-emerald-200 block">Verified penalty provisions</span>
-                </div>
+                </button>
               </div>
             </div>
 
@@ -1030,6 +1089,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             )}
 
             {/* Ordinances Cards Grid */}
+            <div id="landing-legal-documents" className="scroll-mt-24" />
             {displayedLegalDocuments.length === 0 ? (
               <div className="text-center py-12 bg-white rounded-2xl border border-stone-200 shadow-2xs text-stone-500 text-xs">
                 <FileText className="w-8 h-8 text-stone-300 mx-auto mb-2" />
@@ -1183,7 +1243,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         className="aspect-16/9 bg-stone-900 relative overflow-hidden cursor-pointer"
                       >
                         <img
-                          src={video.thumbnailUrl || 'https://images.unsplash.com/photo-1541888946425-d0fbb186c5f7?auto=format&fit=crop&w=600&q=80'}
+                          src={video.thumbnailUrl || 'https://images.unsplash.com/photo-1604848698030-c434ba08ece1?auto=format&fit=crop&w=600&q=80'}
                           alt={video.title}
                           className="w-full h-full object-cover group-hover:scale-105 transition duration-500 opacity-90 group-hover:opacity-100"
                           referrerPolicy="no-referrer"
@@ -1223,7 +1283,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       >
                         <Play className="w-3.5 h-3.5 fill-emerald-800" /> Watch Video
                       </button>
-                      <a
+                      {!isPlaceholderVideoUrl(video.videoUrl) && <a
                         href={video.videoUrl}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -1231,7 +1291,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       >
                         <span>YouTube</span>
                         <ExternalLink className="w-3 h-3" />
-                      </a>
+                      </a>}
                     </div>
                   </div>
                 ))}
@@ -1432,7 +1492,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
       {/* Video Modal Player */}
       {selectedVideo && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" aria-label={selectedVideo.title} onClick={event => { if (event.target === event.currentTarget) setSelectedVideo(null); }} className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-stone-900 text-white rounded-2xl overflow-hidden max-w-3xl w-full border border-stone-700 shadow-2xl space-y-3">
             <div className="p-4 flex items-center justify-between border-b border-stone-800">
               <div className="flex items-center gap-2">
@@ -1449,7 +1509,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
 
             <div className="aspect-16/9 bg-black w-full">
-              {selectedVideo.videoUrl && (selectedVideo.videoUrl.includes('youtube.com') || selectedVideo.videoUrl.includes('youtu.be')) ? (
+              {isPlaceholderVideoUrl(selectedVideo.videoUrl) ? (
+                <div className="w-full h-full flex flex-col items-center justify-center gap-2 p-6 text-center text-stone-300">
+                  <Video className="w-10 h-10 text-stone-500" />
+                  <p className="font-bold text-sm text-white">This video has not been published yet.</p>
+                  <p className="text-[11px] text-stone-400">The Municipal Agriculture Office will post the official recording here.</p>
+                </div>
+              ) : selectedVideo.videoUrl && (selectedVideo.videoUrl.includes('youtube.com') || selectedVideo.videoUrl.includes('youtu.be')) ? (
                 <iframe
                   src={getYouTubeEmbedUrl(selectedVideo.videoUrl)}
                   title={selectedVideo.title}
@@ -1471,7 +1537,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <p className="line-clamp-2 max-w-xl text-[11px] leading-relaxed text-stone-300">
                 {selectedVideo.description}
               </p>
-              <a
+              {!isPlaceholderVideoUrl(selectedVideo.videoUrl) && <a
                 href={selectedVideo.videoUrl}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -1479,7 +1545,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               >
                 <span>Open in YouTube</span>
                 <ExternalLink className="w-3 h-3" />
-              </a>
+              </a>}
             </div>
           </div>
         </div>
@@ -1487,7 +1553,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
       {/* Barangay Detail Modal */}
       {selectedBarangayDetail && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-start justify-center p-4 overflow-y-auto">
+        <div role="dialog" aria-modal="true" aria-label={`${selectedBarangayDetail.name} biosecurity details`} onClick={event => { if (event.target === event.currentTarget) setSelectedBarangayDetail(null); }} className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-start justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-xl w-full border border-stone-200 shadow-2xl overflow-hidden my-8 animate-in fade-in zoom-in-95 duration-150">
             {/* Modal Header */}
             <div className="p-6 bg-gradient-to-r from-emerald-900 to-teal-900 text-white flex items-start justify-between gap-4">
@@ -1512,7 +1578,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       : 'Red Zone (Surveillance)'}
                   </span>
                 </div>
-                <h3 className="text-xl sm:text-2xl font-black mt-1.5 text-white"><InterfaceText source="Barangay" />{selectedBarangayDetail.name}
+                <h3 className="text-xl sm:text-2xl font-black mt-1.5 text-white"><InterfaceText source="Barangay" />{" "}{selectedBarangayDetail.name}
                 </h3>
                 <p className="text-xs text-emerald-100/80">
                   Hinunangan, Southern Leyte • {selectedBarangayDetail.isUrban ? 'Urban Zone' : 'Rural Agricultural Zone'}

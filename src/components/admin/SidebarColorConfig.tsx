@@ -684,7 +684,7 @@ export const SidebarColorConfig: React.FC<SidebarColorConfigProps> = ({
                           } else {
                             setTheme(prev => ({
                               ...prev,
-                              logoUrl: 'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=200&q=80',
+                              logoUrl: 'https://images.unsplash.com/photo-1604848698030-c434ba08ece1?auto=format&fit=crop&w=200&q=80',
                             }));
                             showToast(`Selected ${emblem.name}`);
                           }

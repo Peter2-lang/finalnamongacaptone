@@ -18,15 +18,18 @@ export function readPreference<T>(key:string,param:string,fallback:T,parse:Prefe
  }catch{return fallback;}
 }
 /** Only explicit primitive UI fields are saved. No rows, credentials, form drafts or owner-name queries. */
-export function usePagePreference<T>(owner:string,module:string,field:string,fallback:T,parse:PreferenceParser<T>):[T,Dispatch<SetStateAction<T>>] {
+/** persist=false keeps the value local to the component (no URL parameter, no session storage). */
+export function usePagePreference<T>(owner:string,module:string,field:string,fallback:T,parse:PreferenceParser<T>,persist=true):[T,Dispatch<SetStateAction<T>>] {
  const key=`da_ui_v1:${owner}:${module}:${field}`;const param=`ui_${field}`;
- const [state,setState]=useState<T>(()=>readPreference(key,param,fallback,parse));
+ const [state,setState]=useState<T>(()=>persist?readPreference(key,param,fallback,parse):fallback);
  useEffect(()=>{
+  if(!persist)return;
   const restore=(event?:Event)=>{if(event&&event!==lastNavigationEvent){lastNavigationEvent=event;restoredNavigation++;}setState(readPreference(key,param,fallback,parse));};
   restore();window.addEventListener('popstate',restore);
   return()=>window.removeEventListener('popstate',restore);
- },[key]);
+ },[key,persist]);
  useEffect(()=>{
+  if(!persist)return;
   // An unsafe free-text query may be used now, but is deliberately not persisted.
   const safe=parse(state);const value=safe??fallback;
   try{sessionStorage.setItem(key,JSON.stringify({at:Date.now(),value}));}catch{/* Storage may be unavailable. */}
@@ -37,6 +40,6 @@ export function usePagePreference<T>(owner:string,module:string,field:string,fal
    else url.searchParams.set(param,String(value));
    if(url.href!==window.location.href)window.history.replaceState(window.history.state,'',url.pathname+url.search+url.hash);
   }catch{/* URL state is optional. */}
- },[key,state]);
+ },[key,state,persist]);
  return [state,setState];
 }

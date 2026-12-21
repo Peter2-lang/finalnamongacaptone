@@ -395,6 +395,10 @@ export default function App() {
       }
     }
 
+    // Ask the registry sync loop to re-read swine records now (imports and edits must not wait
+    // for the 30-second poll when Supabase Realtime is unavailable).
+    window.dispatchEvent(new Event('da_registry_refresh_requested'));
+
     try {
       setBarangays(await barangaysApi.getAll());
     } catch (error) {
@@ -571,6 +575,7 @@ export default function App() {
       void ensureRealtime(); void refresh();
     }, 30000);
     window.addEventListener('swine_records_updated', localChange);
+    window.addEventListener('da_registry_refresh_requested', schedule);
     window.addEventListener('online', schedule);
     window.addEventListener('offline', offline);
     window.addEventListener('da_connectivity_change', schedule);
@@ -583,6 +588,7 @@ export default function App() {
       clearTimeout(debounce);
       clearInterval(poll);
       window.removeEventListener('swine_records_updated', localChange);
+      window.removeEventListener('da_registry_refresh_requested', schedule);
       window.removeEventListener('online', schedule);
       window.removeEventListener('offline', offline);
       window.removeEventListener('da_connectivity_change', schedule);

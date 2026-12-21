@@ -583,8 +583,8 @@ export const InsigniaCard: React.FC<InsigniaCardProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          setUrlInput('https://images.unsplash.com/photo-1541888946425-d0fbb186c5f7?auto=format&fit=crop&w=500&q=80');
-                          setCandidateUrl('https://images.unsplash.com/photo-1541888946425-d0fbb186c5f7?auto=format&fit=crop&w=500&q=80');
+                          setUrlInput('https://images.unsplash.com/photo-1604848698030-c434ba08ece1?auto=format&fit=crop&w=500&q=80');
+                          setCandidateUrl('https://images.unsplash.com/photo-1604848698030-c434ba08ece1?auto=format&fit=crop&w=500&q=80');
                           setUrlError(null);
                         }}
                         className="px-2 py-1 rounded-md bg-stone-100 hover:bg-stone-200 text-stone-700 text-[10px] font-mono border border-stone-200"

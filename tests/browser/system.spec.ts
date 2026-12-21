@@ -69,7 +69,7 @@ test('all frontend modules evaluate in a browser',async({page})=>{
 test('GIS normal clicks and refresh keep the application in GIS',async({page})=>{
  // Empty-map clicks must not accidentally exercise a marker popup's explicit View action.
  const state:{records:any[]}={records:[]};
- await fixture(page,'admin',state);await page.goto('/gis');
+ await fixture(page,'admin',state);await page.goto('/gis?ui_swinePins=true');
  const map=page.locator('.leaflet-container');await expect(map).toBeVisible();
  const close=page.getByRole('button',{name:'Close map legend'});if(await close.isVisible())await close.click();
  for(let n=0;n<20;n++)await map.click({position:{x:150+n,y:220},force:true});
@@ -140,14 +140,17 @@ test('imported custom columns refresh analytics, persist, filter, edit and expor
  await expect(page.getByText('Mixed Feeds',{exact:true}).filter({visible:true}).first()).toBeVisible();
  await page.reload();
  await expect(page.getByText('Mixed Feeds',{exact:true}).filter({visible:true}).first()).toBeVisible();
- await page.getByRole('combobox',{name:'Actions for HIN-2026-0099',exact:true}).filter({visible:true}).first().selectOption('view');
+ await page.getByRole('button',{name:'Actions for HIN-2026-0099',exact:true}).filter({visible:true}).first().click();await page.getByRole('menuitem',{name:'View Details'}).or(page.getByRole('button',{name:'View Details',exact:true})).first().click();
  await expect(page.getByRole('button',{name:'Edit Record',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Edit Record',exact:true}).click();
  await page.locator('input[value="Mixed Feeds"]').fill('Commercial Feeds');
- await page.getByRole('button',{name:'Update Swine Record',exact:true}).click();
+ await page.getByRole('button',{name:'Save Changes',exact:true}).click();
  await expect.poll(()=>edits).toBe(1);
  expect(state.records[0].customFields.feeding_type).toBe('Commercial Feeds');
  await page.goto('/records');
+ // The last opened record is restored after a reload; close it before using the toolbar.
+ const restoredRecord=page.getByRole('button',{name:'Close record details'});
+ if(await restoredRecord.waitFor({timeout:8000}).then(()=>true,()=>false))await restoredRecord.click();
  await page.getByText('More actions',{exact:false}).first().click();
  const downloadPromise=page.waitForEvent('download');
  await page.getByRole('button',{name:'Export Excel (.CSV)',exact:true}).click();
@@ -156,6 +159,6 @@ test('imported custom columns refresh analytics, persist, filter, edit and expor
  expect(exported).toContain('Feeding Type');expect(exported).toContain('Commercial Feeds');
  await page.getByRole('button',{name:'Dashboard',exact:true}).filter({visible:true}).first().click();
  await expect(page.getByText('Registered Swine',{exact:true}).locator('../..').locator('.text-3xl')).toHaveText('1');
- await page.goto('/gis');
+ await page.goto('/gis?ui_swinePins=true');
  await expect(page.locator('.swine-map-marker')).toHaveCount(1);
 });

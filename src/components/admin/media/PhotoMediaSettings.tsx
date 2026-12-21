@@ -245,7 +245,7 @@ const PhotoMediaSettingsContent: React.FC<PhotoMediaSettingsProps> = ({onNavigat
 
     const fallbackUrl =
       uploadFile.previewUrl ||
-      'https://images.unsplash.com/photo-1541888946425-d0fbb186c5f7?auto=format&fit=crop&w=1200&q=80';
+      'https://images.unsplash.com/photo-1604848698030-c434ba08ece1?auto=format&fit=crop&w=1200&q=80';
 
     const newItem: MediaItem = {
       id: 'med-' + Date.now(),
@@ -1233,7 +1233,7 @@ const PhotoMediaSettingsContent: React.FC<PhotoMediaSettingsProps> = ({onNavigat
               </div>
               <div className="h-32 rounded-xl overflow-hidden bg-stone-100">
                 <img
-                  src="https://images.unsplash.com/photo-1541888946425-d0fbb186c5f7?auto=format&fit=crop&w=600&q=80"
+                  src="https://images.unsplash.com/photo-1604848698030-c434ba08ece1?auto=format&fit=crop&w=600&q=80"
                   alt="SLSU Facility"
                   className="w-full h-full object-cover"
                 />

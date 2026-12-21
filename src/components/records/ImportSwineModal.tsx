@@ -584,7 +584,11 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
           if (existingById.has(record.id)) updated++; else created++;
         });
         savedCount += result.data.length;
-        storageService.saveSwineRecords([...cache.values()]);
+        const mergedRecords = [...cache.values()];
+        storageService.saveSwineRecords(mergedRecords);
+        // Show the confirmed records immediately: the next cloud refresh sees an unchanged cache and
+        // would not publish them, so the Records page would stay empty until a reload.
+        window.dispatchEvent(new CustomEvent('swine_records_updated', { detail: mergedRecords }));
         if (result.schema?.sections) {
           storageService.cacheRegistryFormSchema(result.schema);
           setFormSchema(result.schema);

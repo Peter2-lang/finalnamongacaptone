@@ -71,7 +71,7 @@ export const INITIAL_LANDING_CMS_CONFIG: LandingCmsConfig = {
   // About Section
   aboutTitle: 'About the Hinunangan Swine Registry',
   aboutDescription: 'The DA Hinunangan Swine Registry is a flagship municipal biosecurity and livestock traceability platform engineered in partnership with the Municipal Agriculture Office (MAO) and Southern Leyte State University (SLSU) Extension Center. It delivers real-time monitoring of swine populations, ear tag traceability, automated biosecurity compliance scoring, and offline-first mobile operation across all 40 coastal and upland barangays.',
-  aboutImageUrl: 'https://images.unsplash.com/photo-1541888946425-d0fbb186c5f7?auto=format&fit=crop&w=1000&q=80',
+  aboutImageUrl: 'https://images.unsplash.com/photo-1604848698030-c434ba08ece1?auto=format&fit=crop&w=1000&q=80',
   aboutCards: [
     {
       id: 'about-1',
@@ -228,7 +228,7 @@ export const INITIAL_LANDING_CMS_CONFIG: LandingCmsConfig = {
       id: 'gal-3',
       title: 'Backyard Raisers Biosecurity Seminar',
       caption: 'SLSU Extension Center holding biosecurity protocol workshop for 60 local raisers.',
-      imageUrl: 'https://images.unsplash.com/photo-1541888946425-d0fbb186c5f7?auto=format&fit=crop&w=800&q=80',
+      imageUrl: 'https://images.unsplash.com/photo-1604848698030-c434ba08ece1?auto=format&fit=crop&w=800&q=80',
       category: 'Training',
       showOnLanding: true,
       order: 3,
@@ -333,7 +333,7 @@ export const INITIAL_LANDING_CMS_CONFIG: LandingCmsConfig = {
       title: 'Biosecurity Level 1 & 2 Guidelines for Hinunangan Backyard Raisers',
       description: 'Step-by-step demonstration of constructing low-cost perimeter fencing, entrance footbaths, and sanitary feed storage bins.',
       videoUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-      thumbnailUrl: 'https://images.unsplash.com/photo-1541888946425-d0fbb186c5f7?auto=format&fit=crop&w=600&q=80',
+      thumbnailUrl: 'https://images.unsplash.com/photo-1604848698030-c434ba08ece1?auto=format&fit=crop&w=600&q=80',
       duration: '8:45',
       visible: true,
       order: 1,
