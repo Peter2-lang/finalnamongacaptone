@@ -271,7 +271,8 @@ export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
         : [];
     if (savedSwineIds.length > 0) setSelectedSwineIds(savedSwineIds);
     const savedSwine = swineList.find(sw => savedSwineIds.includes(sw.id));
-    if (savedSwine?.farmerId) setSelectedFarmerId(savedSwine.farmerId);
+    // Always follow the saved swine's farmer; a farmer without an ID is matched by name.
+    if (savedSwineIds.length > 0 || initialData.farmerId) setSelectedFarmerId(savedSwine?.farmerId || initialData.farmerId || '');
   }, [isOpen, initialData]);
 
   useEffect(() => {

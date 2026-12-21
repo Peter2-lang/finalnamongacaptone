@@ -270,6 +270,27 @@ const CertificateEditorDialog: React.FC<{ onClose: () => void; children: React.R
   );
 };
 
+/** Certificate form values taken from a swine record and its farmer (no certificate number yet). */
+export function buildCertificateDraftFromSwine(swine: SwineRecord): Record<string, unknown> {
+  const age = calculateSwineAge(swine.birthDate || swine.dateOfBirth || swine.date_of_birth || swine.dob);
+  const custom = (swine.customFields || {}) as Record<string, unknown>;
+  const colour = [custom.color, custom.colour, custom.Color].find(value => typeof value === 'string' && value.trim()) as string | undefined;
+  return {
+    barangay: swine.barangay,
+    farmerBarangay: swine.barangay,
+    farmerName: swine.farmerName,
+    farmerId: swine.farmerId,
+    farmerAddress: swine.farmerAddress || '',
+    swineIds: [swine.id],
+    swineAge: age.hasDob ? age.display : '',
+    femaleCount: swine.gender === 'female' ? 1 : 0,
+    maleCount: swine.gender === 'male' || swine.gender === 'castrated' ? 1 : 0,
+    colorDescription: colour || swine.breed || '',
+    priceDescription: swine.estimatedPricePhp ? `₱${Number(swine.estimatedPricePhp).toLocaleString()}` : '',
+    issueDate: new Date().toISOString().substring(0, 10),
+  };
+}
+
 export const CertificateManager: React.FC<CertificateManagerProps> = ({
   swineList,
   barangays,
@@ -400,6 +421,8 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
   // Create Certificate Modal State
   const [isCreateCertModalOpen, setIsCreateCertModalOpen] = useState(false);
   const [certificateToEdit, setCertificateToEdit] = useState<IssuedCertificate | null>(null);
+  // New certificate prefilled from a swine record (Swine Records → Actions → Generate Certificate).
+  const [certificateDraftFromRecord, setCertificateDraftFromRecord] = useState<Record<string, unknown> | null>(null);
 
   const handleEditCertificate = (cert: IssuedCertificate) => {
     setCertificateToEdit(cert);
@@ -471,8 +494,20 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
         ...prev,
         leftBarangayName: selectedSwineInitial.barangay || prev.leftBarangayName,
       }));
+      // Open the issuing form straight away, filled from the farmer and this swine. The saved
+      // "Document" choice might be another report, so switch to the certificate view.
+      setDocumentType('barangay_certification');
+      setCertificateToEdit(null);
+      setCertificateDraftFromRecord(buildCertificateDraftFromSwine(selectedSwineInitial));
+      setIsCreateCertModalOpen(true);
     }
   }, [selectedSwineInitial]);
+
+  const roleScopedSwineList = useMemo(() => {
+    if (isUserAdmin) return swineList;
+    if (!userAssignedBarangay) return [];
+    return swineList.filter(swine => (swine.barangay || '').toLowerCase() === userAssignedBarangay.toLowerCase());
+  }, [isUserAdmin, swineList, userAssignedBarangay]);
 
   // Filtered swine dataset based on barangay scope
   const filteredSwineList = useMemo(() => {
@@ -1877,8 +1912,10 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
         onClose={() => {
           setIsCreateCertModalOpen(false);
           setCertificateToEdit(null);
+          setCertificateDraftFromRecord(null);
         }}
-        swineList={filteredSwineList}
+        // Role scope only (not the report's barangay filter), so the chosen farmer is always listed.
+        swineList={roleScopedSwineList}
         barangays={barangays}
         currentUser={currentUser}
         onCertificateIssued={handleCertificateIssuedFromModal}
@@ -1888,7 +1925,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
           setIsTemplateEditorOpen(true);
         }}
         latestSavedTemplate={latestSavedTemplate}
-        initialData={certificateToEdit || {
+        initialData={certificateToEdit || certificateDraftFromRecord || {
           barangay: activeCertData.barangay,
           farmerName: activeCertData.farmerName,
           buyerName: activeCertData.buyerName,

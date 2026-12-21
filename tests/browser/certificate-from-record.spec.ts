@@ -1,0 +1,75 @@
+import { expect, test } from '@playwright/test';
+import { fixture } from './support/sessionFixture';
+
+const farmerA = { farmerId: '00000000-0000-4000-8000-0000000000a1', farmerName: 'Farmer Alpha', farmerAddress: 'Purok 1, Ambacon', barangay: 'Ambacon' };
+const farmerB = { farmerId: '00000000-0000-4000-8000-0000000000b1', farmerName: 'Farmer Bravo', farmerAddress: 'Purok 2, Ambacon', barangay: 'Ambacon' };
+const base = { swineType: 'grower', status: 'healthy', isSynced: true, registeredAt: '2026-09-01', birthDate: '2026-08-01' };
+const records = [
+  { ...base, ...farmerA, id: '00000000-0000-4000-8000-000000000a01', pigIdTag: 'HIN-2026-0101', earTagNo: 'HIN-2026-0101', breed: 'Landrace', gender: 'female' },
+  { ...base, ...farmerB, id: '00000000-0000-4000-8000-000000000b01', pigIdTag: 'HIN-2026-0201', earTagNo: 'HIN-2026-0201', breed: 'Duroc', gender: 'male', estimatedPricePhp: 12000 },
+  { ...base, ...farmerB, id: '00000000-0000-4000-8000-000000000b02', pigIdTag: 'HIN-2026-0202', earTagNo: 'HIN-2026-0202', breed: 'Duroc', gender: 'female' },
+];
+const template = {
+  id: 'tpl-cert-1', name: 'Hinunangan Barangay Certification', barangay: 'All', isActive: true,
+  documentType: 'Barangay Certification', documentTitle: 'BARANGAY CERTIFICATION', pageSize: 'A4', orientation: 'portrait',
+  header: { countryText: 'Republic of the Philippines', provinceText: 'PROVINCE OF SOUTHERN LEYTE', municipalityText: 'Municipality of Hinunangan', borderStyle: 'single' },
+  logos: [], watermark: { enabled: false, type: 'municipality', opacity: 0.12, position: 'center', size: 'large' },
+  bodyTemplate: 'This is to certify that {farmerName} of Barangay {barangay}.', signatories: [],
+  receipt: { showReceiptBox: false, formatStyle: 'standard' }, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
+};
+
+test('Generate Certificate opens the issuing form filled from that farmer and swine', async ({ page }, info) => {
+  test.skip(info.project.name === 'mobile', 'Same flow; covered on desktop.');
+  await fixture(page, 'admin', { records, barangays: [{ id: 'b-1', name: 'Ambacon' }, { id: 'b-2', name: 'Calag-itan' }] });
+  await page.route('**/api/module-data/certificate_templates', route =>
+    route.request().method() === 'GET' ? route.fulfill({ json: { success: true, data: [template] } }) : route.fallback(),
+  );
+
+  await page.goto('/records');
+  await page.getByRole('button', { name: 'Actions for HIN-2026-0201', exact: true }).filter({ visible: true }).first().click();
+  await page.getByRole('menuitem', { name: 'Generate Certificate' }).click();
+
+  const save = page.getByRole('button', { name: /Save & Print Immediately/ });
+  await expect(save).toBeVisible({ timeout: 15000 });
+  await expect(page.getByPlaceholder('Address from the farmer record')).toHaveValue('Purok 2, Ambacon');
+  await expect(page.getByRole('combobox', { name: 'Barangay of Origin' })).toHaveValue('Ambacon');
+  // Only the swine that was clicked is selected, not the farmer's other swine or another farmer's.
+  await expect(page.getByRole('checkbox', { name: /HIN-2026-0201/ })).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: /HIN-2026-0202/ })).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: /HIN-2026-0101/ })).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/certificate-from-record.png' });
+});
+
+// 1x1 PNG
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+test('print logos can be added from an image link as well as an upload', async ({ page }, info) => {
+  test.skip(info.project.name === 'mobile', 'Same component; covered on desktop.');
+  await page.route('**/api/**', route => route.fulfill({ json: { success: true, data: {}, settings: {} } }));
+  await page.route('https://images.example.org/**', route =>
+    route.fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: PNG }),
+  );
+  await page.goto('/tests/browser/component-harness.html');
+  await page.waitForFunction(() => Boolean((window as any).auditCreateRoot));
+  await page.evaluate(async () => {
+    const load = (p: string) => import(/* @vite-ignore */ p);
+    const React = (window as any).auditReact;
+    const { PrintLogoManager } = await load('/src/components/common/PrintLogoManager.tsx');
+    const host = document.createElement('div');
+    document.body.replaceChildren(host);
+    (window as any).auditCreateRoot(host).render(React.createElement(PrintLogoManager, { isOpen: true, onClose: () => {}, canEdit: true }));
+  });
+  const dialog = page.getByRole('dialog', { name: 'Logos on printed documents' });
+  await expect(dialog.getByRole('button', { name: /Add logo/ })).toBeVisible();
+  const before = await dialog.locator('li').count();
+  await dialog.getByLabel('Image link').last().fill('http://images.example.org/seal.png');
+  await dialog.getByRole('button', { name: 'Use link' }).last().click();
+  await expect(dialog.getByRole('alert').first()).toContainText('https://');
+  await dialog.getByLabel('Image link').last().fill('https://images.example.org/da-seal.png');
+  await dialog.getByRole('button', { name: 'Use link' }).last().click();
+  await expect(dialog.locator('li')).toHaveCount(before + 1);
+  await expect(dialog.locator('li').last().getByRole('textbox', { name: 'Name' })).toHaveValue('da-seal');
+  // Copied into the document, so it keeps printing even if the other site changes.
+  await expect(dialog.locator('li').last().locator('img').first()).toHaveAttribute('src', /^data:image\//);
+  await expect(dialog.getByRole('button', { name: 'Save logos' })).toBeEnabled();
+});

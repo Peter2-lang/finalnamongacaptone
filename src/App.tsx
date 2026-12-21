@@ -827,9 +827,14 @@ export default function App() {
   };
 
   const handleIssueCertificateForSwine = (swine: SwineRecord) => {
-    setCertificateSwine(swine);
+    // A fresh object each time, so choosing the same swine again reopens the certificate form.
+    setCertificateSwine({ ...swine });
     handleTabSelect('certificate');
   };
+  // The request is used once: returning to Print Official Reports later must not reopen the form.
+  useEffect(() => {
+    if (activeTab !== 'certificate' && certificateSwine) setCertificateSwine(null);
+  }, [activeTab, certificateSwine]);
 
   if (!sessionRestoreComplete) {
     return (
