@@ -109,6 +109,36 @@ interface SwineFormProps {
   onCancel?: () => void;
   onOpenBatchModal: () => void;
   onViewOrdinance?: () => void;
+  /** Context of the farmer the swine is added to: drives the automatic, locked fields. */
+  farmerContext?: FarmerRegistrationContext | null;
+}
+
+export interface FarmerRegistrationContext {
+  /** Active swine already registered to this farmer (the new swine is counted on top). */
+  registeredHeads: number;
+  /** Pen capacity last recorded for this farmer. */
+  penCapacity?: number;
+  /** Values for system-managed custom fields, keyed by field key (e.g. source_farmer_id). */
+  autoCustomValues?: Record<string, string>;
+  /** One batch ID shared by every swine saved together. */
+  registrationBatchId?: string;
+}
+
+const autoFieldKey = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '');
+const AGE_TEXT_KEYS = new Set(['age', 'estimatedage', 'swineage', 'pigage', 'currentage']);
+const AGE_MONTH_KEYS = new Set(['agemonths', 'ageinmonths', 'estimatedagemonths', 'estimatedageinmonths', 'agemos', 'agemo']);
+const AGE_DAY_KEYS = new Set(['agedays', 'ageindays', 'estimatedagedays']);
+const AGE_WEEK_KEYS = new Set(['ageweeks', 'ageinweeks']);
+const FARM_SCALE_KEYS = new Set(['farmscale', 'farmclassification', 'farmtype', 'farmcategory', 'farmscalecategory', 'scale']);
+const SOURCE_BATCH_KEYS = new Set(['sourcebatchid', 'batchid', 'sourcebatch']);
+const SOURCE_FARMER_KEYS = new Set(['sourcefarmerid', 'sourcefarmid', 'legacyfarmerid']);
+
+/** Registration batch ID shown on swine saved together, e.g. REG-20261221-4F9A2C. */
+export function createRegistrationBatchId(date = new Date()): string {
+  const day = date.toISOString().slice(0, 10).replace(/-/g, '');
+  const random = (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Math.random().toString(16).slice(2))
+    .replace(/-/g, '').slice(0, 6).toUpperCase();
+  return `REG-${day}-${random}`;
 }
 
 export const SwineForm: React.FC<SwineFormProps> = ({
@@ -124,6 +154,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
   onCancel,
   onOpenBatchModal,
   onViewOrdinance,
+  farmerContext,
 }) => {
   const {t} = useLanguage();
   // If user is focal person, restrict to their assigned barangay
@@ -210,7 +241,10 @@ export const SwineForm: React.FC<SwineFormProps> = ({
     (initialData as any)?.farmClassification ||
       (initialData?.farmType === 'commercial' ? 'Commercial Breeder (50+ heads)' : 'Backyard (1-10 heads)')
   );
-  const [penCapacity, setPenCapacity] = useState<string | number>((initialData as any)?.penCapacity || '');
+  const [penCapacity, setPenCapacity] = useState<string | number>((initialData as any)?.penCapacity || farmerContext?.penCapacity || '');
+  // One registration batch per form unless the parent shares one across several swine.
+  const [ownRegistrationBatchId] = useState(createRegistrationBatchId);
+  const registrationBatchId = farmerContext?.registrationBatchId || ownRegistrationBatchId;
   const [farmerEmail, setFarmerEmail] = useState<string>((initialData as any)?.email || (initialData as any)?.farmerEmail || '');
   const [farmerResidentialAddress, setFarmerResidentialAddress] = useState<string>((initialData as any)?.residentialAddress || '');
   const [asfClearanceStatus, setAsfClearanceStatus] = useState<string>((initialData as any)?.asfClearanceStatus || 'Cleared (Green Zone Active)');
@@ -330,8 +364,9 @@ export const SwineForm: React.FC<SwineFormProps> = ({
     return calculateSwineAge(birthDate);
   }, [birthDate]);
 
-  const ageDays = ageCalculation.isValid ? ageCalculation.days : (initialData?.ageDays || 0);
-  const ageMonths = ageCalculation.isValid ? ageCalculation.months : (initialData?.ageMonths || 0);
+  // Total age (not the remainder after whole months): a 60-day-old pig is 60 days, 1 month old.
+  const ageDays = ageCalculation.isValid ? ageCalculation.totalDays : (initialData?.ageDays || 0);
+  const ageMonths = ageCalculation.isValid ? ageCalculation.totalMonths : (initialData?.ageMonths || 0);
   const ageWeeks = Math.round(ageDays / 7);
 
   // Automatic Estimated Weight Range based on Age in Days:
@@ -344,20 +379,26 @@ export const SwineForm: React.FC<SwineFormProps> = ({
   const [actualWeightKg, setActualWeightKg] = useState<number | null>(
     initialData?.actualWeightKg !== undefined ? initialData.actualWeightKg : (initialData?.weightKg || null)
   );
+  // A new registration starts from the benchmark weight and stage for its default birth date,
+  // not from fixed finisher values that contradict the calculated age.
+  const initialAgeDays = initialData ? 0 : calculateSwineAge(defaultBirthDate).totalDays;
   const [weightKg, setWeightKg] = useState<number>(
-    initialData?.weightKg || (actualWeightKg ? Number(actualWeightKg) : 60)
+    initialData?.weightKg || (actualWeightKg ? Number(actualWeightKg) : estimateWeightFromAgeDays(initialAgeDays))
   );
 
-  const [swineType, setSwineType] = useState<SwineType>(initialData?.swineType || 'finisher');
+  const [swineType, setSwineType] = useState<SwineType>(
+    initialData?.swineType || autoDetermineSwineCategory(initialAgeDays, estimateWeightFromAgeDays(initialAgeDays), initialData?.gender || 'castrated')
+  );
   const [breed, setBreed] = useState(initialData?.breed || 'Landrace x Large White');
   const [gender, setGender] = useState<'male' | 'female' | 'castrated'>(initialData?.gender || 'castrated');
-  const [status, setStatus] = useState<SwineRecord['status']>(initialData?.status || 'ready_to_sell');
-  const [readyToSell, setReadyToSell] = useState<boolean>(initialData?.readyToSell ?? true);
+  // New swine are registered as healthy and not for sale until the raiser marks them ready.
+  const [status, setStatus] = useState<SwineRecord['status']>(initialData?.status || 'healthy');
+  const [readyToSell, setReadyToSell] = useState<boolean>(initialData?.readyToSell ?? false);
   const [targetSellDate, setTargetSellDate] = useState(
     initialData?.targetSellDate || new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0]
   );
   const [estimatedPricePhp, setEstimatedPricePhp] = useState<number>(
-    initialData?.estimatedPricePhp || Math.round((initialData?.weightKg || 60) * 180)
+    initialData?.estimatedPricePhp || calculateEstimatedMarketPrice(initialData?.weightKg || estimateWeightFromAgeDays(initialAgeDays))
   );
   const [notes, setNotes] = useState(initialData?.notes || '');
   const [photoUrl, setPhotoUrl] = useState(initialData?.photoUrl || '');
@@ -376,17 +417,78 @@ export const SwineForm: React.FC<SwineFormProps> = ({
   const [bodyLengthCm, setBodyLengthCm] = useState<number>(initialData?.bodyLengthCm || 95);
   const [autoSyncMatrix, setAutoSyncMatrix] = useState(true);
 
-  // Farm Scale Auto-Classification:
-  // BACKYARD: 1-20 heads | COMMERCIAL_MEDIUM: 21-100 heads | COMMERCIAL_LARGE: 101+ heads
+  // Farm Scale Auto-Classification (MO 2025-59, Section 9):
+  // BACKYARD: 1-10 heads | COMMERCIAL_MEDIUM: 11-20 heads | COMMERCIAL_LARGE: 21+ heads
+  // The farm is classified by the larger of its pen capacity and the heads actually registered
+  // to the farmer (including this swine), so the classification cannot be understated.
+  const registeredHeadsWithThis = farmerContext ? Math.max(0, farmerContext.registeredHeads) + 1 : 0;
   const currentHeadCount = useMemo(() => {
     const parsed = Number(penCapacity);
-    if (!isNaN(parsed) && parsed > 0) return parsed;
-    return farmType === 'commercial' ? 50 : 5;
-  }, [penCapacity, farmType]);
+    const capacity = !isNaN(parsed) && parsed > 0 ? parsed : 0;
+    return Math.max(1, capacity, registeredHeadsWithThis);
+  }, [penCapacity, registeredHeadsWithThis]);
 
   const farmScale: FarmScale = useMemo(() => {
     return classifyFarmScale(currentHeadCount);
   }, [currentHeadCount]);
+
+  // Farm classification is derived, never typed: keep the stored label and farm type in step.
+  const farmScaleLabel = getFarmScaleLabel(farmScale);
+  useEffect(() => {
+    setFarmClassification(previous => previous === farmScaleLabel ? previous : farmScaleLabel);
+    setFarmType(farmScale === 'BACKYARD' ? 'backyard' : 'commercial');
+  }, [farmScale, farmScaleLabel]);
+
+  // System-managed custom fields (age, farm scale, import provenance) are filled automatically
+  // and locked. Field keys come from the admin's registry form, so match them by normalized key.
+  const automaticCustomValues = useMemo(() => {
+    const values = new Map<string, { value: string; note: string }>();
+    const provided = new Map(Object.entries(farmerContext?.autoCustomValues || {}).map(([key, value]) => [autoFieldKey(key), value]));
+    const existing = (field: RegistryFormField) => {
+      const stored = customFieldValues[field.id] ?? customFieldValues[getFieldKey(field)];
+      return stored === undefined || stored === null ? '' : String(stored).trim();
+    };
+    formSchema.sections.forEach(section => section.fields.forEach(field => {
+      if (field.id.startsWith('fld_') && !field.isCustom) return;
+      const key = autoFieldKey(getFieldKey(field));
+      const label = autoFieldKey(field.label || '');
+      const matches = (keys: Set<string>) => keys.has(key) || keys.has(label);
+      if (provided.has(key)) {
+        values.set(field.id, { value: provided.get(key)!, note: 'Taken from this farmer’s registry record' });
+      } else if (matches(SOURCE_FARMER_KEYS)) {
+        const value = existing(field) || initialFarmer?.id || initialData?.farmerId || '';
+        values.set(field.id, { value, note: value ? 'Taken from this farmer’s registry record' : 'Assigned when the farmer record is created' });
+      } else if (matches(SOURCE_BATCH_KEYS)) {
+        values.set(field.id, { value: existing(field) || registrationBatchId, note: initialData ? 'Kept from the original registration' : 'Assigned to every swine saved together' });
+      } else if (matches(AGE_MONTH_KEYS)) {
+        values.set(field.id, { value: ageCalculation.hasDob ? String(ageCalculation.totalMonths) : '', note: 'Calculated from the birth date' });
+      } else if (matches(AGE_DAY_KEYS)) {
+        values.set(field.id, { value: ageCalculation.hasDob ? String(ageCalculation.totalDays) : '', note: 'Calculated from the birth date' });
+      } else if (matches(AGE_WEEK_KEYS)) {
+        values.set(field.id, { value: ageCalculation.hasDob ? String(Math.floor(ageCalculation.totalDays / 7)) : '', note: 'Calculated from the birth date' });
+      } else if (matches(AGE_TEXT_KEYS)) {
+        const value = !ageCalculation.hasDob ? '' : field.type === 'number' ? String(ageCalculation.totalMonths) : ageCalculation.display;
+        values.set(field.id, { value, note: field.type === 'number' ? 'Months, calculated from the birth date' : 'Calculated from the birth date' });
+      } else if (matches(FARM_SCALE_KEYS)) {
+        const word = farmScale === 'BACKYARD' ? 'backyard' : farmScale === 'COMMERCIAL_MEDIUM' ? 'medium' : 'large';
+        const option = field.options?.find(item => item.toLowerCase().includes(word));
+        values.set(field.id, { value: option || farmScaleLabel, note: 'Classified from the head count (MO 2025-59)' });
+      }
+    }));
+    return values;
+  }, [formSchema, farmerContext, customFieldValues, initialFarmer?.id, initialData, registrationBatchId, ageCalculation, farmScale, farmScaleLabel]);
+
+  useEffect(() => {
+    if (!automaticCustomValues.size) return;
+    setCustomFieldValues(previous => {
+      let changed = false;
+      const next = { ...previous };
+      automaticCustomValues.forEach(({ value }, fieldId) => {
+        if (next[fieldId] !== value) { next[fieldId] = value; changed = true; }
+      });
+      return changed ? next : previous;
+    });
+  }, [automaticCustomValues]);
 
   // ASF Zone for selected Barangay: RED, PINK, YELLOW, GREEN
   const currentASFZone: ASFZone = useMemo(() => {
@@ -708,7 +810,8 @@ export const SwineForm: React.FC<SwineFormProps> = ({
               return;
             }
             if (isEmpty) {
-              if (field.required) errors[field.id] = t('validation_required',{field:registryFieldLabel(field)});
+              // System-managed fields are never typed by the user, so they cannot block saving.
+              if (field.required && !automaticCustomValues.has(field.id)) errors[field.id] = t('validation_required',{field:registryFieldLabel(field)});
               return;
             }
 
@@ -742,6 +845,31 @@ export const SwineForm: React.FC<SwineFormProps> = ({
 
   const renderFormField = (field: RegistryFormField, section: RegistryFormSection) => {
     if (field.visible === false || !isEnteredInThisForm(field)) return null;
+
+    // 0. System-managed custom fields: automatic and locked.
+    const automatic = automaticCustomValues.get(field.id);
+    if (automatic) {
+      return (
+        <div key={field.id}>
+          <div className="flex items-center justify-between mb-1 gap-2">
+            <label htmlFor={`registry-${field.id}`} className="block font-bold text-stone-700">{registryFieldLabel(field)}</label>
+            <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md flex items-center gap-1 shrink-0">
+              <Lock className="w-2.5 h-2.5" /> Automatic
+            </span>
+          </div>
+          <input
+            id={`registry-${field.id}`}
+            type="text"
+            readOnly
+            aria-readonly="true"
+            value={automatic.value}
+            placeholder="—"
+            className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 bg-stone-100 text-stone-800 font-semibold cursor-not-allowed"
+          />
+          <p className="text-[10px] text-stone-500 mt-1">{automatic.note}</p>
+        </div>
+      );
+    }
 
     // 1. Ear Tag / Pig ID Tag (Immutable format: HIN-YYYY-XXXX)
     if (field.id === 'fld_ear_tag' && onCollectDraft) {
@@ -912,48 +1040,34 @@ export const SwineForm: React.FC<SwineFormProps> = ({
       );
     }
 
-    // 6. Farm Classification (with reactive Farm Scale Auto-Classification)
+    // 6. Farm Classification: derived from the head count (MO 2025-59) and locked
     if (field.id === 'fld_farm_classification') {
-      const opts =
-        field.options && field.options.length > 0
-          ? field.options
-          : ['Backyard (1-20 heads)', 'Commercial Medium (21-100 heads)', 'Commercial Large (101+ heads)'];
       return (
         <div key={field.id}>
-          <div className="flex items-center justify-between mb-1">
-            <label className="block font-bold text-stone-700">
-              {registryFieldLabel(field)} {field.required && <span className="text-red-500">*</span>}
+          <div className="flex items-center justify-between mb-1 gap-2">
+            <label htmlFor="registry-farm-classification" className="block font-bold text-stone-700">
+              {registryFieldLabel(field)}
             </label>
-            <span
-              className={`px-2 py-0.5 rounded-full font-black text-[10px] border ${
-                farmScale === 'BACKYARD'
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                  : farmScale === 'COMMERCIAL_MEDIUM'
-                  ? 'bg-amber-50 text-amber-800 border-amber-300'
-                  : 'bg-purple-50 text-purple-800 border-purple-300'
-              }`}
-            >
-              {getFarmScaleLabel(farmScale)}
+            <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md flex items-center gap-1 shrink-0">
+              <Lock className="w-2.5 h-2.5" /> Automatic
             </span>
           </div>
-          <select
-            value={farmClassification}
-            onChange={e => {
-              setFarmClassification(e.target.value);
-              setFarmType(e.target.value.toLowerCase().includes('comm') ? 'commercial' : 'backyard');
-              handleCustomFieldChange('fld_farm_classification', e.target.value);
-            }}
-            required={field.required}
-            className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-hidden font-medium"
-          >
-            {opts.map((opt, i) => (
-              <option key={i} value={opt}>
-                {opt}
-              </option>
-            ))}
-          </select>
+          <input
+            id="registry-farm-classification"
+            type="text"
+            readOnly
+            aria-readonly="true"
+            value={farmScaleLabel}
+            className={`w-full px-3.5 py-2.5 rounded-xl border font-bold cursor-not-allowed ${
+              farmScale === 'BACKYARD'
+                ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                : farmScale === 'COMMERCIAL_MEDIUM'
+                ? 'bg-amber-50 text-amber-900 border-amber-200'
+                : 'bg-purple-50 text-purple-900 border-purple-200'
+            }`}
+          />
           <p className="text-[10px] text-stone-500 mt-1">
-            Scale: <strong>{getFarmScaleLabel(farmScale)}</strong> (Municipal Ordinance No. 2025-59)
+            Classified from {currentHeadCount} head{currentHeadCount === 1 ? '' : 's'} · Municipal Ordinance No. 2025-59, Sec. 9
           </p>
         </div>
       );
@@ -997,7 +1111,7 @@ export const SwineForm: React.FC<SwineFormProps> = ({
                   : 'bg-purple-50 text-purple-800 border-purple-300'
               }`}
             >
-              {farmScale}
+              {farmScale === 'BACKYARD' ? 'Backyard' : farmScale === 'COMMERCIAL_MEDIUM' ? 'Commercial Medium' : 'Commercial Large'}
             </span>
           </div>
           <input
@@ -1011,7 +1125,9 @@ export const SwineForm: React.FC<SwineFormProps> = ({
             className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 font-bold focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
           />
           <p className="text-[10px] text-stone-500 mt-1">
-            Auto-Classified: <strong>{getFarmScaleLabel(farmScale)}</strong>
+            {farmerContext
+              ? <>{farmerContext.registeredHeads} head{farmerContext.registeredHeads === 1 ? '' : 's'} already registered + this swine. Classified as <strong>{farmScaleLabel}</strong>.</>
+              : <>Classified as <strong>{farmScaleLabel}</strong>.</>}
           </p>
         </div>
       );

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Plus, X } from 'lucide-react';
 import type { Barangay, FarmerSelection, SwineRecord, UserAccount } from '../../types';
 import { hasValidGisLocation } from '../../utils/gisLocation';
@@ -6,7 +6,31 @@ import { MAX_FARMER_SWINE_BATCH, type FarmerSwineBatch, type FarmerSwineDraft } 
 import { loadRegistrationFarmer, prepareFarmerSwineUploads, submitFarmerSwine, UnconfirmedFarmerSwineSave } from '../../services/farmerSwineApi';
 import { offlineSyncEngine } from '../../services/offlineSyncEngine';
 import { storageService } from '../../services/storageService';
-import { SwineForm } from '../registry/SwineForm';
+import { SwineForm, createRegistrationBatchId, type FarmerRegistrationContext } from '../registry/SwineForm';
+
+const CLOSED_STATUSES = new Set(['sold', 'deceased', 'dead', 'slaughtered', 'culled']);
+const normalizedKey = (key: string) => key.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** What the registry already knows about this farmer: active heads, pen capacity and import IDs. */
+export function buildFarmerRegistrationContext(farmerId: string, source: SwineRecord, records: SwineRecord[], registrationBatchId: string): FarmerRegistrationContext {
+  const own = records.filter(record => record.farmerId === farmerId);
+  if (!own.some(record => record.id === source.id)) own.push(source);
+  const active = own.filter(record => !record.isArchived && !CLOSED_STATUSES.has(String(record.status || '').toLowerCase()));
+  const newestFirst = [...own].sort((a, b) => String(b.updatedAt || b.registeredAt || '').localeCompare(String(a.updatedAt || a.registeredAt || '')));
+  const penCapacity = newestFirst.map(record => Number(record.penCapacity)).find(value => Number.isFinite(value) && value > 0);
+  let sourceFarmerId = '';
+  for (const record of [source, ...newestFirst]) {
+    const fields = (record.customFields || {}) as Record<string, unknown>;
+    const match = Object.entries(fields).find(([key, value]) => normalizedKey(key) === 'sourcefarmerid' && value !== null && value !== undefined && String(value).trim());
+    if (match) { sourceFarmerId = String(match[1]).trim(); break; }
+  }
+  return {
+    registeredHeads: active.length,
+    penCapacity,
+    autoCustomValues: { source_farmer_id: sourceFarmerId || farmerId },
+    registrationBatchId,
+  };
+}
 
 interface Props {
   source: SwineRecord;
@@ -32,6 +56,17 @@ export function AddFarmerSwineModal({ source, barangays, user, onClose, onSaved 
   const forms = useRef(new Map<string, HTMLFormElement>());
   const collected = useRef(new Map<string, FarmerSwineDraft>());
   const unconfirmed = useRef<FarmerSwineBatch | null>(null);
+  // Every swine saved together shares one registration batch ID (shown as Source Batch Id).
+  const [registrationBatchId] = useState(createRegistrationBatchId);
+  const farmerContext = useMemo(
+    () => buildFarmerRegistrationContext(farmerId, source, storageService.getSwineRecords(), registrationBatchId),
+    [farmerId, source, registrationBatchId],
+  );
+  // Swine added in this same dialog count toward the farm's head count too.
+  const formContext = useMemo(
+    () => ({ ...farmerContext, registeredHeads: farmerContext.registeredHeads + entries.length - 1 }),
+    [farmerContext, entries.length],
+  );
 
   useEffect(() => {
     const element = dialog.current!;
@@ -162,6 +197,7 @@ export function AddFarmerSwineModal({ source, barangays, user, onClose, onSaved 
                     onSuccess={() => {}} onOpenBatchModal={() => {}}
                     batchFormRef={form => { if (form) forms.current.set(id, form); else forms.current.delete(id); }}
                     onDraftChange={() => { dirty.current = true; }}
+                    farmerContext={formContext}
                     onCollectDraft={draft => collected.current.set(id, draft)} />
                 </fieldset>
               ))}
