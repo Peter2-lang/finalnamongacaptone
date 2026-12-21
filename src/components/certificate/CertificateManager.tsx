@@ -286,7 +286,6 @@ export function buildCertificateDraftFromSwine(swine: SwineRecord): Record<strin
     femaleCount: swine.gender === 'female' ? 1 : 0,
     maleCount: swine.gender === 'male' || swine.gender === 'castrated' ? 1 : 0,
     colorDescription: colour || swine.breed || '',
-    priceDescription: swine.estimatedPricePhp ? `₱${Number(swine.estimatedPricePhp).toLocaleString()}` : '',
     issueDate: new Date().toISOString().substring(0, 10),
   };
 }
@@ -491,13 +490,14 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
         templateId: undefined,
         farmerName: selectedSwineInitial.farmerName,
         farmerAddress: String(draft.farmerAddress || ''),
+        farmerId: selectedSwineInitial.farmerId,
+        swineIds: [selectedSwineInitial.id],
         barangay: selectedSwineInitial.barangay || prev.barangay,
         numberOfHeads: 1,
         swineAge: calculatedAge.hasDob ? calculatedAge.display : prev.swineAge,
         femaleCount: Number(draft.femaleCount) || 0,
         maleCount: Number(draft.maleCount) || 0,
         colorDescription: String(draft.colorDescription || ''),
-        priceDescription: String(draft.priceDescription || ''),
         issueDate: new Date().toISOString().substring(0, 10),
       }));
       setLogoSettings(prev => ({
@@ -512,6 +512,25 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
       setIsCreateCertModalOpen(true);
     }
   }, [selectedSwineInitial]);
+
+  // Opening "Create / Issue" from the preview carries its farmer and swine. Memoised so the form
+  // is not reset with these values on every re-render while the person edits it.
+  const certificateDraftFromPreview = useMemo(() => ({
+    barangay: activeCertData.barangay,
+    farmerName: activeCertData.farmerName,
+    farmerId: activeCertData.farmerId,
+    farmerAddress: activeCertData.farmerAddress,
+    swineIds: activeCertData.swineIds,
+    swineAge: activeCertData.swineAge,
+    femaleCount: activeCertData.femaleCount,
+    maleCount: activeCertData.maleCount,
+    colorDescription: activeCertData.colorDescription,
+    buyerName: activeCertData.buyerName,
+    destination: activeCertData.destination,
+    numberOfHeads: activeCertData.numberOfHeads,
+  }), [activeCertData.barangay, activeCertData.farmerName, activeCertData.farmerId, activeCertData.farmerAddress,
+    activeCertData.swineIds, activeCertData.swineAge, activeCertData.femaleCount, activeCertData.maleCount,
+    activeCertData.colorDescription, activeCertData.buyerName, activeCertData.destination, activeCertData.numberOfHeads]);
 
   const roleScopedSwineList = useMemo(() => {
     if (isUserAdmin) return swineList;
@@ -1052,7 +1071,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
                 className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-400 px-4 py-2 text-xs font-black text-slate-950 shadow-xs transition hover:bg-amber-300 cursor-pointer"
               >
                 <Plus className="w-4 h-4 stroke-[3]" />
-                <span>Create / Issue Certificate</span>
+                <span>{canManageTemplates ? 'New Certificate Template' : 'Create / Issue Certificate'}</span>
               </button>
             )}
             {documentType === 'barangay_certification' && canManageTemplates && (
@@ -1271,6 +1290,27 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
                   >
                     <Sparkles className="h-4 w-4 text-stone-500" /> Create new template
                   </button>
+                  <button
+                    type="button"
+                    disabled={!isUserAdmin || !activeTemplate || isLoadingTemplates}
+                    onClick={async event => {
+                      event.currentTarget.closest('details')?.removeAttribute('open');
+                      if (!activeTemplate) return;
+                      if (!window.confirm(`Delete the template "${activeTemplate.name}"?\n\nIt can no longer be used for new certificates. Certificates already issued with it are not changed.`)) return;
+                      try {
+                        await certificatesApi.deleteTemplate(activeTemplate.id);
+                        setTemplates(previous => previous.filter(template => template.id !== activeTemplate.id));
+                        setSelectedTemplateId(templates.find(template => template.id !== activeTemplate.id)?.id || '');
+                        setExportNotice(`Template "${activeTemplate.name}" deleted.`);
+                        setTimeout(() => setExportNotice(null), 3500);
+                      } catch (error) {
+                        setExportNotice(error instanceof Error ? error.message : 'Unable to delete the template.');
+                      }
+                    }}
+                    className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-xs text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Trash2 className="h-4 w-4" /> Delete this template
+                  </button>
                 </div>
               </details>
             </div>
@@ -1395,7 +1435,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
             </div>
             {activeTemplate && !activeCertData.certificateNo && (
               <p className="no-print px-2 text-xs text-stone-600" role="status">
-                Ready to print. Empty details print as lines to write on. To record it in the issued archive with a control number, use Create / Issue Certificate.
+                Ready to print. Empty details print as lines to write on. To record it in the issued archive with a control number, use Issue Official Certificate.
               </p>
             )}
 
@@ -1935,13 +1975,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
           setIsTemplateEditorOpen(true);
         }}
         latestSavedTemplate={latestSavedTemplate}
-        initialData={certificateToEdit || certificateDraftFromRecord || {
-          barangay: activeCertData.barangay,
-          farmerName: activeCertData.farmerName,
-          buyerName: activeCertData.buyerName,
-          destination: activeCertData.destination,
-          numberOfHeads: activeCertData.numberOfHeads,
-        }}
+        initialData={certificateToEdit || certificateDraftFromRecord || certificateDraftFromPreview}
       />
 
       {/* Signatories Edit Modal */}

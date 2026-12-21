@@ -26,6 +26,8 @@ export interface CertificateData {
   barangay: string;
   farmerName: string;
   farmerAddress?: string;
+  farmerId?: string;
+  swineIds?: string[];
   associationName?: string;
   farmerAgeCivilStatus?: string;
   buyerName: string;

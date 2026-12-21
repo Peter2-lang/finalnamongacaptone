@@ -56,6 +56,19 @@ export function formatCertificateTemplateDatabaseError(error: unknown): Certific
       message: 'The application could not reach its configured PostgreSQL database. Verify DATABASE_URL and database availability.',
     };
   }
+  if (code === '23502') {
+    const column = message.match(/column "([\w]+)"/)?.[1];
+    return {
+      code,
+      message: column === 'barangay_id'
+        ? 'This database cannot store a template for all barangays yet. Choose one barangay for the template.'
+        : `A required template value${column ? ` (${column})` : ''} is missing. Fill in every required field and save again.`,
+    };
+  }
+  // Validation messages written by the application (not database errors) are safe to show as-is.
+  if (!code && !(error instanceof TypeError) && !(error instanceof RangeError)) {
+    return { code, message };
+  }
   if (
     message.startsWith('Saved certificate template "') ||
     message.startsWith('No database barangay matches') ||

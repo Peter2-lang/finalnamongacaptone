@@ -300,6 +300,29 @@ export async function saveCertificateTemplate(
   if (!template || typeof template !== 'object' || Array.isArray(template)) {
     throw new Error('A certificate template is required.');
   }
+  try {
+    return await saveInTransaction(template, scope);
+  } catch (error) {
+    if (!isMissingSharedTemplateScope(error)) throw error;
+    // Older databases still require a barangay on every template (migration 002 makes it optional
+    // so one template can serve all barangays). Apply that change once, then retry.
+    try {
+      await pool.query('ALTER TABLE public.certificate_templates ALTER COLUMN barangay_id DROP NOT NULL');
+      console.info('[certificate-template] barangay_id made optional for all-barangay templates');
+    } catch (repairError) {
+      console.error('[certificate-template] unable to allow all-barangay templates', repairError);
+      throw new Error('This database cannot store a template for all barangays yet. Choose one barangay for the template, or apply database migration 002.');
+    }
+    return saveInTransaction(template, scope);
+  }
+}
+
+export function isMissingSharedTemplateScope(error: unknown): boolean {
+  const failure = error as { code?: string; column?: string; message?: string };
+  return failure?.code === '23502' && (failure.column === 'barangay_id' || /"barangay_id"/.test(failure.message || ''));
+}
+
+async function saveInTransaction(template: CertificateTemplate, scope: CertificateTemplateWriteScope) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -312,4 +335,14 @@ export async function saveCertificateTemplate(
   } finally {
     client.release();
   }
+}
+
+/** Takes a template out of use. Issued certificates keep their own copy of the template. */
+export async function archiveCertificateTemplate(code: string, scope: { isAdmin: boolean }): Promise<boolean> {
+  if (!scope.isAdmin) throw new Error('Only administrators can delete certificate templates.');
+  const result = await pool.query(
+    'UPDATE public.certificate_templates SET is_archived = TRUE, is_active = FALSE, updated_at = NOW() WHERE code = $1 AND is_archived = FALSE',
+    [code],
+  );
+  return (result.rowCount || 0) > 0;
 }

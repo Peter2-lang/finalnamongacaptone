@@ -37,7 +37,7 @@ import {
   getNextAuthoritativePigIdTag,
 } from '../db/swine.ts';
 import { archiveCertificateByControlNumber, getAllCertificates, getCertificateByIdOrControlNumber, upsertCertificate, insertCertificateWithAssignedNumber } from '../db/certificates.ts';
-import { getCertificateTemplates, saveCertificateTemplate } from '../db/certificateTemplates.ts';
+import { archiveCertificateTemplate, getCertificateTemplates, saveCertificateTemplate } from '../db/certificateTemplates.ts';
 import { filterCertificateTemplatesForUser, isCertificateTemplateIssuable } from '../utils/certificateTemplateFilters.ts';
 import { formatCertificateTemplateDatabaseError } from '../utils/certificateTemplateDatabaseError.ts';
 import { getAllUsers, getUserByAuthUserId, getUserByUsernameOrEmail, insertUserProfile, upsertUser, deleteUserByUid } from '../db/users.ts';
@@ -1465,6 +1465,18 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
     try { return res.json({success:true,data:await mutateModuleItem(req.params.key,req.params.id,req.body,req.method==='DELETE',user)}); }
     catch(error) { return res.status(400).json({success:false,error:error instanceof Error?error.message:'Module save failed.'}); }
   };
+  app.delete('/api/certificate-templates/:id', async (req, res) => {
+    const user = getUserSecurityContext(req);
+    if (!user.isAdmin) return res.status(403).json({ success: false, error: 'Only administrators can delete certificate templates.' });
+    try {
+      const removed = await archiveCertificateTemplate(String(req.params.id), user);
+      if (!removed) return res.status(404).json({ success: false, error: 'The template was not found or is already deleted.' });
+      return res.json({ success: true });
+    } catch (error) {
+      console.error('[certificate-template] delete failed', { detail: error instanceof Error ? error.message.slice(0, 300) : String(error) });
+      return res.status(500).json({ success: false, error: 'Unable to delete the certificate template.' });
+    }
+  });
   app.put('/api/module-data/:key/items/:id',handleModuleItem);
   app.delete('/api/module-data/:key/items/:id',handleModuleItem);
 
