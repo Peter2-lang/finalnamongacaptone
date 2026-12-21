@@ -9,6 +9,10 @@ export interface HinunanganBarangayGeo {
   isUrban?: boolean;
   focalPersonName: string;
   contactNumber: string;
+  /**
+   * Placeholder only. Real ASF zones come from the barangay record managed in Barangay Biosecurity
+   * / Manage Barangay; no barangay is shown as red or yellow from static data.
+   */
   defaultRiskLevel: 'green' | 'yellow' | 'red';
   defaultSwineCount: number;
   defaultReadyToSellCount: number;
@@ -106,7 +110,7 @@ export const HINUNANGAN_BARANGAYS: HinunanganBarangayGeo[] = [
     isUrban: false,
     focalPersonName: 'Rodrigo Balagao',
     contactNumber: '0919-345-6703',
-    defaultRiskLevel: 'yellow',
+    defaultRiskLevel: 'green',
     defaultSwineCount: 32,
     defaultReadyToSellCount: 10,
   },
@@ -158,7 +162,7 @@ export const HINUNANGAN_BARANGAYS: HinunanganBarangayGeo[] = [
     isUrban: false,
     focalPersonName: 'Grace Abanador',
     contactNumber: '0925-901-2309',
-    defaultRiskLevel: 'yellow',
+    defaultRiskLevel: 'green',
     defaultSwineCount: 21,
     defaultReadyToSellCount: 6,
   },

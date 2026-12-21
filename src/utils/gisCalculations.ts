@@ -7,11 +7,13 @@ import { interpolateRgbBasis } from 'd3-interpolate';
 
 export type PopulationClass = 'very_low' | 'low' | 'moderate' | 'high';
 
+// Swine population classes use a single blue scale so they can never be mistaken for ASF zone
+// colours (red / yellow / green), which are reserved for the declared biosecurity zone.
 export const POPULATION_CLASS_COLORS: Record<PopulationClass, string> = {
-  high: '#dc2626',
-  moderate: '#eab308',
-  low: '#8b5cf6',
-  very_low: '#22c55e',
+  high: '#1e3a8a',
+  moderate: '#2563eb',
+  low: '#60a5fa',
+  very_low: '#bfdbfe',
 };
 
 const populationClassIntensity: Record<PopulationClass, number> = {
@@ -149,7 +151,8 @@ export function computeBarangayGisMetrics(
     const withGps = bgSwine.filter(s => hasValidGisLocation(s)).length;
     const withoutGps = bgSwine.length - withGps;
 
-    const riskLevel = (liveBg?.riskLevel || geo.defaultRiskLevel) as 'green' | 'yellow' | 'red';
+    // Same zone the Barangay Biosecurity page shows: the barangay record, never static defaults.
+    const riskLevel = (liveBg?.riskLevel || 'green') as 'green' | 'yellow' | 'red';
     const asfZone: ASFZone = riskLevel === 'red' ? 'RED' : riskLevel === 'yellow' ? 'YELLOW' : 'GREEN';
 
     return {

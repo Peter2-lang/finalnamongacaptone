@@ -921,7 +921,7 @@ export const GoogleGisMap: React.FC<GoogleGisMapProps> = ({
                   m => m.barangayName.toLowerCase() === b.name.toLowerCase()
                 );
 
-                const riskLevel = metric?.riskLevel || b.defaultRiskLevel;
+                const riskLevel = metric?.riskLevel || 'green';
                 const heatMetric = heatmapBarangayMetrics.find(m => m.barangayName.toLowerCase() === b.name.toLowerCase());
                 const populationColor = showHeatmap && heatmapMode === 'swine_density' && heatMetric?.totalSwine
                   ? getPopulationClassColor(heatMetric.populationClass)
@@ -1263,10 +1263,9 @@ export const GoogleGisMap: React.FC<GoogleGisMapProps> = ({
                 <span>Registered Farmer Location</span>
               </div>
               <div className="pt-1 border-t border-stone-800">
-                <span className="text-[10px] text-stone-400 block mb-1 font-semibold">ASF BIOSAFETY ZONES:</span>
+                <span className="text-[10px] text-stone-400 block mb-1 font-semibold">ASF BIOSAFETY ZONES (from Barangay Biosecurity):</span>
                 <div className="grid grid-cols-2 gap-1 text-[10px]">
                   <span className="flex items-center gap-1 text-red-400">🔴 Red (Infected)</span>
-                  <span className="flex items-center gap-1 text-purple-400">🟣 Pink (Buffer)</span>
                   <span className="flex items-center gap-1 text-yellow-400">🟡 Yellow (Surv.)</span>
                   <span className="flex items-center gap-1 text-emerald-400">🟢 Green (Free)</span>
                 </div>
