@@ -499,6 +499,8 @@ export interface CertificateTemplate {
   receipt: CertificateReceiptConfig;
   isActive: boolean;
   isDefaultPreset?: boolean;
+  /** Template this barangay's copy was made from. Equal to `id` when another barangay's template is only being shown for this one (not saved). */
+  basedOnTemplateId?: string;
   layoutStyle?: string;
   description?: string;
   createdAt: string;

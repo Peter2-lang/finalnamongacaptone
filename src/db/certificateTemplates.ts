@@ -177,6 +177,14 @@ export interface CertificateTemplateWriteScope {
   isAdmin: boolean;
 }
 
+const focalError = (message: string) => Object.assign(new Error(`Focal Persons can only ${message}`), { code: '403' });
+const sameName = (left: unknown, right: string) => typeof left === 'string' && left.trim().toLowerCase() === right.trim().toLowerCase();
+
+/** Storage folder of a barangay's own certificate images (see uploadCertificateAsset). */
+export function barangayAssetFolder(barangay: string): string {
+  return barangay.trim().toLowerCase().replace(/[^a-z0-9 _-]/g, '_');
+}
+
 async function upsertTemplate(
   client: PoolClient,
   template: CertificateTemplate,
@@ -188,7 +196,11 @@ async function upsertTemplate(
   if (!template.documentType?.trim()) {
     throw new Error('Each certificate template requires a certificate type.');
   }
-  if (!scope.isAdmin) throw new Error('Only administrators can manage certificate templates.');
+  const isFocal = !scope.isAdmin && scope.role === 'focal' && Boolean(scope.assignedBarangay.trim());
+  if (!scope.isAdmin && !isFocal) throw new Error('Only administrators and assigned focal persons can manage certificate templates.');
+  if (isFocal && !sameName(template.barangay, scope.assignedBarangay)) {
+    throw focalError(`save certificate templates for their own barangay (${scope.assignedBarangay.trim()}).`);
+  }
   if (template.reviewStatus !== undefined && !['draft', 'approved'].includes(template.reviewStatus)) {
     throw new Error('Certificate template review status must be draft or approved.');
   }
@@ -230,11 +242,21 @@ async function upsertTemplate(
     ) {
       throw new Error('A certificate image must reference a valid Supabase Storage asset path.');
     }
+    if (isFocal && path.startsWith('barangays/') && path.split('/')[1] !== barangayAssetFolder(scope.assignedBarangay)) {
+      throw focalError('use certificate images of their own barangay.');
+    }
   }
   const existing = await client.query<{ barangay_id: string | null; updated_at: Date | string | null; template_data: unknown }>(
     'SELECT barangay_id, updated_at, template_data FROM public.certificate_templates WHERE code = $1 FOR UPDATE',
     [template.id]
   );
+  if (isFocal && existing.rows.length > 0) {
+    const row = existing.rows[0];
+    const isOwn = row.barangay_id
+      ? row.barangay_id === barangayId
+      : sameName(objectValue(row.template_data).barangay, scope.assignedBarangay);
+    if (!isOwn) throw focalError('change certificate templates of their own barangay.');
+  }
   if (existing.rows.length > 0) {
     const expectedUpdatedAt = template.updatedAt ? new Date(template.updatedAt).getTime() : Number.NaN;
     const currentUpdatedAt = existing.rows[0].updated_at
@@ -265,11 +287,16 @@ async function upsertTemplate(
       },
     ]
     : [];
+  // Approval and the imported source file stay under the administrators' control.
+  const reviewStatus = isFocal ? previousSnapshot.reviewStatus : template.reviewStatus;
+  const isActive = isFocal ? previousSnapshot.isActive ?? true : template.isActive;
+  const sourceDocument = isFocal ? previousSnapshot.sourceDocument : template.sourceDocument;
   const snapshot = {
     ...template,
-    isActive: template.reviewStatus === 'draft' ? false : template.isActive,
-    sourceDocument: template.sourceDocument
-      ? { ...template.sourceDocument, url: undefined }
+    reviewStatus,
+    isActive: reviewStatus === 'draft' ? false : isActive,
+    sourceDocument: sourceDocument
+      ? { ...sourceDocument, url: undefined }
       : undefined,
     templateVersions,
     updatedAt: new Date().toISOString(),

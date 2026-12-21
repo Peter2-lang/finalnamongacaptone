@@ -54,7 +54,7 @@ import { CERTIFICATE_FIELD_OPTIONS, extractCertificate } from '../../services/ce
 import type { CertificateFieldSuggestion } from '../../services/certificateImportService';
 import { InfoHint } from '../common/InfoHint';
 import { storeCertificateImage } from '../../utils/certificateImage';
-import { reuseTemplateForBarangay } from '../../utils/certificateTemplateReuse';
+import { reuseTemplateForBarangay, templateForEditing } from '../../utils/certificateTemplateReuse';
 import { ImageLinkInput, type ResolvedImageLink } from '../common/ImageLinkInput';
 
 interface CertificateTemplateEditorProps {
@@ -456,7 +456,11 @@ export const CertificateTemplateEditor: React.FC<CertificateTemplateEditorProps>
   }, [availableTemplates, searchQuery, selectedBarangayFilter, selectedDocTypeFilter, selectedLanguageFilter]);
 
   // Load a preset or chosen template
-  const handleSelectTemplate = (targetTemplate: CertificateTemplate) => {
+  const handleSelectTemplate = (chosen: CertificateTemplate) => {
+    // A focal person edits their own barangay's copy, never the shared or another barangay's template.
+    const targetTemplate = isFocalPerson
+      ? templateForEditing(chosen, assignedBarangay, availableTemplates, { isAdmin: false, id: createTemplateId() })
+      : chosen;
     setTemplate(JSON.parse(JSON.stringify(targetTemplate)));
     setSaveNotice(`Switched to template: "${targetTemplate.name}"`);
     setTimeout(() => setSaveNotice(null), 2500);
@@ -839,7 +843,8 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
         storagePath = undefined; // a stored path would be re-signed over the link
       } else return;
       if (logoId) {
-        handleUpdateLogo(logoId, { type: 'custom', customUrl: url, storagePath });
+        // The logo keeps its type, so a barangay seal stays known as that barangay's seal.
+        handleUpdateLogo(logoId, { customUrl: url, storagePath });
       } else {
         setNewLogoCustomUrl(url);
         setNewLogoStoragePath(storagePath);
@@ -1266,8 +1271,9 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
           <div className="flex flex-wrap items-center gap-2 text-xs">
             {/* Barangay Filter */}
             <select
-              value={selectedBarangayFilter}
+              value={isFocalPerson ? assignedBarangay : selectedBarangayFilter}
               onChange={e => setSelectedBarangayFilter(e.target.value)}
+              disabled={isFocalPerson}
               className="px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-xl text-xs font-semibold text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
             >
               <option value="all">{translateInterfaceText("All Barangays")}</option>

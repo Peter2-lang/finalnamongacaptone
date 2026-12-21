@@ -58,7 +58,6 @@ import {
   CertificateData,
 } from './BarangayCertificateView';
 import {
-  CertificateLogoCustomizer,
   CertificateLogoSettings,
 } from './CertificateLogoCustomizer';
 import { CreateCertificateModal } from './CreateCertificateModal';
@@ -69,7 +68,8 @@ import { downloadElementAsPdf } from '../../utils/pdfUtils';
 import { printDocument } from '../../utils/printUtils';
 import { downloadCsv } from '../../utils/exportEncoding';
 import { DocumentExportBar } from './DocumentExportBar';
-import { filterCertificateTemplates } from '../../utils/certificateTemplateFilters';
+import { filterCertificateTemplates, isTemplateForBarangay, pickCertificateTemplate } from '../../utils/certificateTemplateFilters';
+import { adaptTemplatesToBarangay, adaptTemplateToBarangay, missingBarangayDetails, templateForEditing } from '../../utils/certificateTemplateReuse';
 import { useCertificateTemplateSync } from '../../hooks/useCertificateTemplateSync';
 import { InfoHint } from '../common/InfoHint';
 
@@ -299,6 +299,8 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
   const isUserAdmin = currentUser?.role === 'admin' || currentUser?.role === 'super_admin';
   const canManageTemplates = isUserAdmin;
   const userAssignedBarangay = currentUser?.assignedBarangay || '';
+  // A focal person edits certificates and logos of their own barangay (the server enforces it).
+  const canEditTemplates = isUserAdmin || (currentUser?.role === 'focal' && Boolean(userAssignedBarangay));
   const userBarangayId = currentUser?.barangay_id || '';
 
   const preferenceOwner=`${currentUser?.id||'guest'}:${currentUser?.role||''}:${userAssignedBarangay}`;
@@ -339,7 +341,6 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
   );
 
   // Logo & Seal Customizer Modal State
-  const [isLogoModalOpen, setIsLogoModalOpen] = useState(false);
   const [logoSettings, setLogoSettings] = useState<CertificateLogoSettings>(DEFAULT_CERTIFICATE_LOGO_SETTINGS);
 
   // Dynamic Certificate Templates State
@@ -349,6 +350,8 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
   const [isLoadingTemplates, setIsLoadingTemplates] = useState(true);
   const [templateLoadError, setTemplateLoadError] = useState<string | null>(null);
   const templateLoadSequence = useRef(0);
+  // Barangay whose own template is preferred when the list loads (e.g. the chosen swine's barangay).
+  const preferredBarangay = useRef(selectedSwineInitial?.barangay || '');
   const loadTemplates = useCallback(async () => {
     const sequence = ++templateLoadSequence.current;
     setIsLoadingTemplates(true);
@@ -359,7 +362,8 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
       setTemplateLoadError(null);
       setSelectedTemplateId(current => savedTemplates.some(template => template.id === current)
         ? current
-        : savedTemplates[0]?.id || '');
+        : (preferredBarangay.current && pickCertificateTemplate(savedTemplates, preferredBarangay.current)?.id)
+          || savedTemplates[0]?.id || '');
     } catch (error) {
       if (sequence === templateLoadSequence.current) {
         console.error('Unable to load report templates from database:', error);
@@ -383,39 +387,43 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
   const [tplDocTypeFilter, setTplDocTypeFilter] = useState('all');
   const [tplLanguageFilter, setTplLanguageFilter] = useState('all');
 
+  // Every template serves every barangay: the chosen barangay (always their own, for focal users)
+  // decides whose name, seal and officials the certificates show.
+  const templateBarangay = !isUserAdmin && userAssignedBarangay
+    ? userAssignedBarangay
+    : tplBarangayFilter === 'all' ? '' : tplBarangayFilter;
+  const scopedTemplates = useMemo(
+    () => adaptTemplatesToBarangay(templates, templateBarangay),
+    [templates, templateBarangay],
+  );
+
   const filteredTemplates = useMemo(() => {
-    return filterCertificateTemplates(templates, {
+    return filterCertificateTemplates(scopedTemplates, {
       search: tplSearchQuery,
-      barangay: tplBarangayFilter === 'all' ? '' : tplBarangayFilter,
+      barangay: '',
       documentType: tplDocTypeFilter === 'all' ? '' : tplDocTypeFilter,
       language: tplLanguageFilter === 'all' ? '' : tplLanguageFilter,
     });
-  }, [templates, tplSearchQuery, tplBarangayFilter, tplDocTypeFilter, tplLanguageFilter]);
+  }, [scopedTemplates, tplSearchQuery, tplDocTypeFilter, tplLanguageFilter]);
 
   const templateOptions = useMemo(() => {
     if (filteredTemplates.some(template => template.id === selectedTemplateId)) {
       return filteredTemplates;
     }
-    const selectedTemplate = templates.find(template => template.id === selectedTemplateId);
+    const selectedTemplate = scopedTemplates.find(template => template.id === selectedTemplateId);
     return selectedTemplate ? [selectedTemplate, ...filteredTemplates] : filteredTemplates;
-  }, [filteredTemplates, selectedTemplateId, templates]);
+  }, [filteredTemplates, selectedTemplateId, scopedTemplates]);
 
+  // The saved template, as edited in the template editor. The preview uses previewTemplate below.
   const activeTemplate = useMemo(() => {
     if (archivedTemplateOverride?.id === selectedTemplateId) return archivedTemplateOverride;
     return templates.find(t => t.id === selectedTemplateId);
   }, [archivedTemplateOverride, templates, selectedTemplateId]);
-  const canManageActiveTemplate = Boolean(activeTemplate && (
-    isUserAdmin || (
-      userAssignedBarangay &&
-      activeTemplate.barangay.trim().toLocaleLowerCase() === userAssignedBarangay.trim().toLocaleLowerCase()
-    )
-  ));
+  const canManageActiveTemplate = Boolean(activeTemplate && canEditTemplates);
 
   useEffect(() => {
-    if (!isLogoModalOpen) {
-      setLogoSettings(activeTemplate?.logoSettings || DEFAULT_CERTIFICATE_LOGO_SETTINGS);
-    }
-  }, [activeTemplate?.id, activeTemplate?.updatedAt, activeTemplate?.logoSettings, isLogoModalOpen]);
+    setLogoSettings(activeTemplate?.logoSettings || DEFAULT_CERTIFICATE_LOGO_SETTINGS);
+  }, [activeTemplate?.id, activeTemplate?.updatedAt, activeTemplate?.logoSettings]);
 
   // Create Certificate Modal State
   const [isCreateCertModalOpen, setIsCreateCertModalOpen] = useState(false);
@@ -443,6 +451,55 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
     punongBarangay: '',
     bboName: '',
   });
+
+  // An issued certificate keeps its barangay; otherwise the chosen barangay, then the farmer's or template's.
+  const savedScope = activeTemplate && !isTemplateForBarangay(activeTemplate, '') ? activeTemplate.barangay : '';
+  const previewBarangay = (activeCertData.certificateNo ? activeCertData.barangay : templateBarangay || activeCertData.barangay) || savedScope;
+  const previewTemplate = useMemo(() => {
+    if (!activeTemplate || archivedTemplateOverride?.id === activeTemplate.id) return activeTemplate;
+    return adaptTemplateToBarangay(activeTemplate, previewBarangay, templates);
+  }, [activeTemplate, archivedTemplateOverride, previewBarangay, templates]);
+  const missingDetails = previewTemplate && previewBarangay && !activeCertData.certificateNo ? missingBarangayDetails(previewTemplate) : [];
+
+  // Edits what the preview shows: the barangay's own template, or a new copy of this one for it.
+  const openTemplateEditor = () => {
+    const saved = templates.find(template => template.id === selectedTemplateId) || activeTemplate;
+    if (!saved) return;
+    setEditingTemplate(templateForEditing(saved, previewBarangay, templates, {
+      isAdmin: isUserAdmin,
+      id: `tpl-custom-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    }));
+    setIsTemplateEditorOpen(true);
+  };
+
+  // The barangay filter decides which barangay the certificate is for.
+  const handleTemplateBarangayFilter = (barangay: string) => {
+    setTplBarangayFilter(barangay);
+    const sameBarangay = activeCertData.barangay.toLowerCase() === barangay.toLowerCase();
+    if (activeCertData.certificateNo && (sameBarangay || barangay === 'all')) return; // keep the issued certificate shown
+    setArchivedTemplateOverride(null);
+    if (barangay === 'all') {
+      // Back to each template's own barangay, unless a farmer is loaded.
+      setActiveCertData(prev => prev.farmerName ? prev : { ...prev, barangay: '' });
+      return;
+    }
+    setSelectedTemplateId(current => pickCertificateTemplate(templates, barangay, current)?.id || current);
+    // A farmer of another barangay does not belong on this barangay's certificate.
+    if (!sameBarangay) setActiveCertData(prev => ({
+      templateStyle: prev.templateStyle,
+      barangay,
+      farmerName: '',
+      buyerName: '',
+      destination: '',
+      numberOfHeads: 0,
+      orNumber: '',
+      amountPaid: '',
+      issueDate: new Date().toISOString().substring(0, 10),
+      punongBarangay: '',
+      bboName: '',
+    }));
+    setCertificateDraftFromRecord(null);
+  };
 
   // Issued Certificates Archive
   const [issuedCertificates, setIssuedCertificates] = useState<IssuedCertificate[]>([]);
@@ -483,6 +540,11 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
           selectedSwineInitial.dob
       );
       const draft = buildCertificateDraftFromSwine(selectedSwineInitial);
+      // Show the certificate for this swine's barangay, on that barangay's own template when it has one.
+      preferredBarangay.current = selectedSwineInitial.barangay || '';
+      setTplBarangayFilter('all');
+      setArchivedTemplateOverride(null);
+      setSelectedTemplateId(current => pickCertificateTemplate(templates, selectedSwineInitial.barangay || '', current)?.id || current);
       // The preview (and Print Document) shows this farmer and swine even before the form is saved.
       setActiveCertData(prev => ({
         ...prev,
@@ -516,7 +578,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
   // Opening "Create / Issue" from the preview carries its farmer and swine. Memoised so the form
   // is not reset with these values on every re-render while the person edits it.
   const certificateDraftFromPreview = useMemo(() => ({
-    barangay: activeCertData.barangay,
+    barangay: previewBarangay,
     farmerName: activeCertData.farmerName,
     farmerId: activeCertData.farmerId,
     farmerAddress: activeCertData.farmerAddress,
@@ -528,7 +590,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
     buyerName: activeCertData.buyerName,
     destination: activeCertData.destination,
     numberOfHeads: activeCertData.numberOfHeads,
-  }), [activeCertData.barangay, activeCertData.farmerName, activeCertData.farmerId, activeCertData.farmerAddress,
+  }), [previewBarangay, activeCertData.farmerName, activeCertData.farmerId, activeCertData.farmerAddress,
     activeCertData.swineIds, activeCertData.swineAge, activeCertData.femaleCount, activeCertData.maleCount,
     activeCertData.colorDescription, activeCertData.buyerName, activeCertData.destination, activeCertData.numberOfHeads]);
 
@@ -627,7 +689,8 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
         ...prev,
         templateId: matched.id,
         templateStyle: matched.id.includes('esperanza') ? 'nueva_esperanza' : matched.id.includes('tuburan') ? 'tuburan' : matched.id.includes('da') ? 'da_veterinary' : 'nava',
-        barangay: matched.barangay,
+        // Only a loaded farmer fixes the barangay; otherwise it follows the filter or the template shown.
+        barangay: prev.farmerName ? prev.barangay : '',
         punongBarangay: matched.signatories?.find(s => s.position?.toLowerCase().includes('punong') || s.section === 'certified_by')?.name || prev.punongBarangay,
         bboName: matched.signatories?.find(s => s.position?.toLowerCase().includes('bbo') || s.section === 'noted_by')?.name || prev.bboName,
       }));
@@ -664,7 +727,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
     try {
       await downloadElementAsPdf(
         element,
-        `DA-Hinunangan-Barangay-Certification-${activeCertData.barangay}-${Date.now()}.pdf`,
+        `DA-Hinunangan-Barangay-Certification-${previewBarangay}-${Date.now()}.pdf`,
         { format: 'letter', orientation: 'portrait', marginMm: 10 }
       );
 
@@ -1103,7 +1166,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
                   type="button"
                   disabled={!canManageActiveTemplate}
                   onClick={event => {
-                    setIsLogoModalOpen(true);
+                    openTemplateEditor();
                     event.currentTarget.closest('details')?.removeAttribute('open');
                   }}
                   className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-xs text-stone-800 hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50"
@@ -1202,8 +1265,9 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
 
               {/* Barangay Filter */}
               <select
-                value={tplBarangayFilter}
-                onChange={e => setTplBarangayFilter(e.target.value)}
+                value={templateBarangay || 'all'}
+                onChange={e => handleTemplateBarangayFilter(e.target.value)}
+                disabled={!isUserAdmin && Boolean(userAssignedBarangay)}
                 aria-label="Filter templates by barangay"
                 className="min-h-11 w-full min-w-0 rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
               >
@@ -1252,7 +1316,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
                   type="button"
                   onClick={() => {
                     setTplSearchQuery('');
-                    setTplBarangayFilter('all');
+                    handleTemplateBarangayFilter('all');
                     setTplDocTypeFilter('all');
                     setTplLanguageFilter('all');
                   }}
@@ -1270,8 +1334,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
                     type="button"
                     disabled={!canManageActiveTemplate || isLoadingTemplates}
                     onClick={event => {
-                      setEditingTemplate(activeTemplate);
-                      setIsTemplateEditorOpen(true);
+                      openTemplateEditor();
                       event.currentTarget.closest('details')?.removeAttribute('open');
                     }}
                     className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-xs text-stone-800 hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50"
@@ -1280,7 +1343,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
                   </button>
                   <button
                     type="button"
-                    disabled={!canManageTemplates || isLoadingTemplates}
+                    disabled={!canEditTemplates || isLoadingTemplates}
                     onClick={event => {
                       setEditingTemplate(undefined);
                       setIsTemplateEditorOpen(true);
@@ -1401,11 +1464,8 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  disabled={!activeTemplate || isLoadingTemplates || Boolean(templateLoadError)}
-                  onClick={() => {
-                    setEditingTemplate(activeTemplate);
-                    setIsTemplateEditorOpen(true);
-                  }}
+                  disabled={!canManageActiveTemplate || isLoadingTemplates || Boolean(templateLoadError)}
+                  onClick={openTemplateEditor}
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50 px-3 py-2 text-xs font-bold text-purple-700 shadow-xs transition hover:bg-purple-100 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
@@ -1439,12 +1499,18 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
               </p>
             )}
 
+            {missingDetails.length > 0 && (
+              <p className="no-print rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status">
+                Not saved yet for Barangay {previewBarangay}: {missingDetails.join(', ')}. These print blank.{canEditTemplates ? ' Click Edit Layout / Logos to add them.' : ''}
+              </p>
+            )}
+
             {/* Render Authentic Certificate Container */}
             <div className="py-2">
               {activeTemplate ? (
                 <BarangayCertificateView
-                  data={activeCertData}
-                  template={activeTemplate}
+                  data={{ ...activeCertData, barangay: previewBarangay }}
+                  template={previewTemplate}
                   logoSettings={logoSettings}
                   containerRef={printableReportRef}
                 />
@@ -1928,34 +1994,6 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
 
       <PrintLogoManager isOpen={isPrintLogoManagerOpen} onClose={() => setIsPrintLogoManagerOpen(false)} canEdit={isUserAdmin} />
 
-      {/* Logo & Seal Customizer Modal */}
-      <CertificateLogoCustomizer
-        isOpen={isLogoModalOpen}
-        onClose={() => {
-          setLogoSettings(activeTemplate?.logoSettings || DEFAULT_CERTIFICATE_LOGO_SETTINGS);
-          setIsLogoModalOpen(false);
-        }}
-        settings={logoSettings}
-        onChange={updated => setLogoSettings(updated)}
-        onSave={async updated => {
-          if (!activeTemplate || !canManageActiveTemplate) {
-            throw new Error('Select a certificate template within your authorized scope before saving logo settings.');
-          }
-          const persisted = await moduleDataApi.save<CertificateTemplate>('certificate_templates', {
-            ...activeTemplate,
-            logoSettings: updated,
-          });
-          setTemplates(previous => [persisted, ...previous.filter(template => template.id !== persisted.id)]);
-          setSelectedTemplateId(persisted.id);
-          setLatestSavedTemplate(persisted);
-          setLogoSettings(persisted.logoSettings || updated);
-          setIsLogoModalOpen(false);
-          setExportNotice(`Logo settings for "${persisted.name}" saved successfully.`);
-          setTimeout(() => setExportNotice(null), 3500);
-          void loadTemplates();
-        }}
-      />
-
       {/* Create / Edit Certificate Modal */}
       <CreateCertificateModal
         isOpen={isCreateCertModalOpen}
@@ -1969,12 +2007,13 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
         barangays={barangays}
         currentUser={currentUser}
         onCertificateIssued={handleCertificateIssuedFromModal}
-        canCreateTemplate={canManageTemplates}
+        canCreateTemplate={canEditTemplates}
         onCreateTemplate={() => {
           setEditingTemplate(undefined);
           setIsTemplateEditorOpen(true);
         }}
         latestSavedTemplate={latestSavedTemplate}
+        previewTemplateId={selectedTemplateId}
         initialData={certificateToEdit || certificateDraftFromRecord || certificateDraftFromPreview}
       />
 

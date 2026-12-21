@@ -1,4 +1,5 @@
 import { CertificateTemplate } from '../types';
+import { adaptTemplatesToBarangay } from './certificateTemplateReuse.ts';
 
 export interface CertificateTemplateFilters {
   search: string;
@@ -19,6 +20,28 @@ export function isCertificateTemplateIssuable(template: CertificateTemplate): bo
 }
 
 const normalize = (value: string | undefined) => (value || '').trim().toLocaleLowerCase();
+
+/** Shared templates suit every barangay; the others only their own. */
+export function isTemplateForBarangay(template: CertificateTemplate, barangay: string): boolean {
+  const scope = normalize(template.barangay);
+  return !scope || scope === 'all' || scope === normalize(barangay);
+}
+
+/**
+ * The template to issue with: the current choice when it suits the barangay, then its own, then a shared one,
+ * then the current choice or any other issuable template, so issuing is never blocked by scope.
+ */
+export function pickCertificateTemplate(
+  templates: CertificateTemplate[],
+  barangay: string,
+  currentId = '',
+): CertificateTemplate | undefined {
+  const issuable = templates.filter(isCertificateTemplateIssuable);
+  const suitable = issuable.filter(template => isTemplateForBarangay(template, barangay));
+  const current = (list: CertificateTemplate[]) => list.find(template => template.id === currentId);
+  const own = suitable.find(template => normalize(template.barangay) === normalize(barangay));
+  return current(suitable) || own || suitable[0] || current(issuable) || issuable[0];
+}
 
 export function filterCertificateTemplates(
   templates: CertificateTemplate[],
@@ -44,20 +67,20 @@ export function filterCertificateTemplates(
   });
 }
 
+/**
+ * Administrators get the saved templates. Everyone else can use every approved template, shown as their
+ * own barangay's certificate (see adaptTemplateToBarangay); without a barangay, only shared templates.
+ */
 export function filterCertificateTemplatesForUser(
   templates: CertificateTemplate[],
   user: CertificateTemplateUserScope,
 ): CertificateTemplate[] {
   if (user.isAdmin) return templates;
 
-  const assignedBarangay = normalize(user.assignedBarangay);
-  return templates.filter(template => {
-    if (!isCertificateTemplateIssuable(template)) return false;
-    const scope = normalize(template.barangay);
-    if (template.barangayId && user.barangayId === template.barangayId) return true;
-    if (template.barangayId) {
-      return Boolean(assignedBarangay && scope === assignedBarangay);
-    }
-    return !scope || scope === 'all' || Boolean(assignedBarangay && scope === assignedBarangay);
-  });
+  const issuable = templates.filter(isCertificateTemplateIssuable);
+  const assignedBarangay = user.assignedBarangay?.trim()
+    || issuable.find(template => template.barangayId && template.barangayId === user.barangayId)?.barangay
+    || '';
+  if (!assignedBarangay) return issuable.filter(template => isTemplateForBarangay(template, ''));
+  return adaptTemplatesToBarangay(issuable, assignedBarangay);
 }
