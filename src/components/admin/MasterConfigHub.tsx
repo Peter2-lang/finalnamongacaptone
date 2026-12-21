@@ -44,6 +44,7 @@ import {
 } from '../../types/masterConfig';
 import { masterConfigService } from '../../services/masterConfigService';
 import { useOfficialLogos } from '../common/OfficialSeals';
+import { InfoHint } from '../common/InfoHint';
 
 interface MasterConfigHubProps {
   initialTab?: string;
@@ -669,10 +670,10 @@ export const MasterConfigHub: React.FC<MasterConfigHubProps> = ({
           <div className="bg-white p-6 rounded-2xl border border-stone-200 shadow-xs space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="font-extrabold text-base text-stone-900">Interface Display Text Renaming</h3>
-                <p className="text-xs text-stone-500">
-                  Rename menu items, dashboard titles, and descriptions without altering database fields or API contracts.
-                </p>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h3 className="font-extrabold text-base text-stone-900">Interface Display Text Renaming</h3>
+                  <InfoHint className="text-stone-500">Rename menu items, dashboard titles, and descriptions without altering database fields or API contracts.</InfoHint>
+                </div>
               </div>
               <span className="text-xs font-black uppercase px-2.5 py-1 bg-stone-100 rounded-lg text-stone-700">
                 {selectedRole.toUpperCase()}
@@ -1045,10 +1046,10 @@ export const MasterConfigHub: React.FC<MasterConfigHubProps> = ({
         <div className="bg-white p-6 rounded-2xl border border-stone-200 shadow-xs space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="font-extrabold text-base text-stone-900">Feature Visibility by Role</h3>
-              <p className="text-xs text-stone-500">
-                Toggle menu and component visibility. (Note: Hiding UI elements does NOT bypass backend security permissions).
-              </p>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h3 className="font-extrabold text-base text-stone-900">Feature Visibility by Role</h3>
+                <InfoHint className="text-stone-500">Toggle menu and component visibility. (Note: Hiding UI elements does NOT bypass backend security permissions).</InfoHint>
+              </div>
             </div>
             <span className="text-xs font-black uppercase px-2.5 py-1 bg-stone-100 rounded-lg text-stone-700">
               {selectedRole.toUpperCase()}
@@ -1317,10 +1318,10 @@ export const MasterConfigHub: React.FC<MasterConfigHubProps> = ({
         <div className="bg-white p-6 rounded-2xl border border-stone-200 shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div>
-              <h3 className="font-extrabold text-base text-stone-900">Configuration Audit Trail</h3>
-              <p className="text-xs text-stone-500">
-                Immutable records of who modified what, target role, old values, and new values.
-              </p>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h3 className="font-extrabold text-base text-stone-900">Configuration Audit Trail</h3>
+                <InfoHint className="text-stone-500">Immutable records of who modified what, target role, old values, and new values.</InfoHint>
+              </div>
             </div>
 
             <div className="relative w-full sm:w-64">

@@ -15,6 +15,7 @@ import {
   Building,
 } from 'lucide-react';
 import { LandingCmsConfig, SocialPlatform, SocialPostItem } from '../../../../types/landingCms';
+import { InfoHint } from '../../../common/InfoHint';
 
 interface SocialMediaTabProps {
   config: LandingCmsConfig;
@@ -219,10 +220,10 @@ export const SocialMediaTab: React.FC<SocialMediaTabProps> = ({ config, onChange
       <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-2xs space-y-4">
         <div className="flex items-center justify-between border-b pb-3 border-stone-100">
           <div>
-            <h3 className="font-bold text-stone-900 text-sm">Featured Announcements & Social Posts</h3>
-            <p className="text-[11px] text-stone-500">
-              Customize post titles, excerpts, notice badges, and editable action buttons (e.g. &ldquo;View on Facebook&rdquo;).
-            </p>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h3 className="font-bold text-stone-900 text-sm">Featured Announcements & Social Posts</h3>
+              <InfoHint className="text-stone-500">Customize post titles, excerpts, notice badges, and editable action buttons (e.g. &ldquo;View on Facebook&rdquo;).</InfoHint>
+            </div>
           </div>
           <span className="text-[11px] text-stone-400 font-bold bg-stone-100 px-2 py-0.5 rounded-md">
             {posts.length} Posts

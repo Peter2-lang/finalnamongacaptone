@@ -3,6 +3,7 @@ import { ShieldCheck, Plus } from 'lucide-react';
 import { LandingCmsConfig, OfficialLogoItem } from '../../../../types/landingCms';
 import { InsigniaCard } from '../../media/InsigniaCard';
 import { landingCmsService } from '../../../../services/landingCmsService';
+import { InfoHint } from '../../../common/InfoHint';
 
 interface LogosBrandingTabProps {
   config: LandingCmsConfig;
@@ -73,20 +74,22 @@ export const LogosBrandingTab: React.FC<LogosBrandingTabProps> = ({
       <div className="bg-gradient-to-r from-emerald-900 to-teal-900 text-white p-5 rounded-2xl shadow-sm space-y-2">
         <div className="flex items-center gap-2">
           <ShieldCheck className="w-5 h-5 text-emerald-300" />
-          <h3 className="font-bold text-sm">Official Seals, Insignias & University Emblems</h3>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <h3 className="font-bold text-sm">Official Seals, Insignias & University Emblems</h3>
+            <InfoHint className="text-emerald-100/90">Configure official institutional seals for the Municipality of Hinunangan, Department of Agriculture (DA),
+          Southern Leyte State University (SLSU), SLSU Extension Center, and National Animal Health Task Force. Each emblem can be changed independently with device import or URL link.</InfoHint>
+          </div>
         </div>
-        <p className="text-emerald-100/90 text-xs leading-relaxed max-w-2xl">
-          Configure official institutional seals for the Municipality of Hinunangan, Department of Agriculture (DA),
-          Southern Leyte State University (SLSU), SLSU Extension Center, and National Animal Health Task Force. Each emblem can be changed independently with device import or URL link.
-        </p>
       </div>
 
       {/* Logos List Grid */}
       <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-2xs space-y-5">
         <div className="flex items-center justify-between border-b pb-3 border-stone-100">
           <div>
-            <h3 className="font-bold text-stone-900 text-sm">Configured Official Insignias</h3>
-            <p className="text-[11px] text-stone-500">Each insignia can be modified or replaced independently with live previews.</p>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h3 className="font-bold text-stone-900 text-sm">Configured Official Insignias</h3>
+              <InfoHint className="text-stone-500">Each insignia can be modified or replaced independently with live previews.</InfoHint>
+            </div>
           </div>
           <span className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
             {logos.length} Emblems

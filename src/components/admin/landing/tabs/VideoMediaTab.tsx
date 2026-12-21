@@ -23,6 +23,7 @@ import {
   HelpCircle,
 } from 'lucide-react';
 import { LandingCmsConfig, VideoItem } from '../../../../types/landingCms';
+import { InfoHint } from '../../../common/InfoHint';
 
 interface VideoMediaTabProps {
   config: LandingCmsConfig;
@@ -42,7 +43,7 @@ const PRESET_EXTENSION_VIDEOS: Array<{
     title: 'African Swine Fever (ASF) Farm Biosecurity Standard Protocols',
     description: 'Official Department of Agriculture video guide on boot baths, perimeter fencing, feed quarantine, and vehicle misting.',
     videoUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-    thumbnailUrl: 'https://images.unsplash.com/photo-1541888946425-d0fbb186c5f7?auto=format&fit=crop&w=800&q=80',
+    thumbnailUrl: 'https://images.unsplash.com/photo-1604848698030-c434ba08ece1?auto=format&fit=crop&w=800&q=80',
     category: 'Biosecurity Protocol',
     duration: '6:45',
   },
@@ -142,7 +143,7 @@ export const VideoMediaTab: React.FC<VideoMediaTabProps> = ({
       if (ytId) {
         thumb = `https://img.youtube.com/vi/${ytId}/hqdefault.jpg`;
       } else {
-        thumb = 'https://images.unsplash.com/photo-1541888946425-d0fbb186c5f7?auto=format&fit=crop&w=1000&q=80';
+        thumb = 'https://images.unsplash.com/photo-1604848698030-c434ba08ece1?auto=format&fit=crop&w=1000&q=80';
       }
     }
 
@@ -182,7 +183,7 @@ export const VideoMediaTab: React.FC<VideoMediaTabProps> = ({
         title: fileNameClean,
         description: `Imported video file: ${file.name} (${(file.size / (1024 * 1024)).toFixed(1)} MB)`,
         videoUrl: resultUrl,
-        thumbnailUrl: 'https://images.unsplash.com/photo-1541888946425-d0fbb186c5f7?auto=format&fit=crop&w=800&q=80',
+        thumbnailUrl: 'https://images.unsplash.com/photo-1604848698030-c434ba08ece1?auto=format&fit=crop&w=800&q=80',
         category: 'Uploaded Video',
         duration: '3:00',
         visible: true,
@@ -214,7 +215,7 @@ export const VideoMediaTab: React.FC<VideoMediaTabProps> = ({
     const ytId = extractYoutubeVideoId(importYoutubeUrl.trim());
     const thumb = ytId
       ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg`
-      : 'https://images.unsplash.com/photo-1541888946425-d0fbb186c5f7?auto=format&fit=crop&w=800&q=80';
+      : 'https://images.unsplash.com/photo-1604848698030-c434ba08ece1?auto=format&fit=crop&w=800&q=80';
 
     const title = importTitle.trim() || (ytId ? `YouTube Extension Video (${ytId})` : 'Imported YouTube Video');
 
@@ -304,10 +305,10 @@ export const VideoMediaTab: React.FC<VideoMediaTabProps> = ({
       <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-2xs space-y-4">
         <div className="flex items-center justify-between border-b pb-3 border-stone-100 flex-wrap gap-2">
           <div>
-            <h3 className="font-bold text-stone-900 text-sm">Educational & Extension Videos</h3>
-            <p className="text-[11px] text-stone-500">
-              Manage video tutorials, demonstrations, and online learning clips shown on the landing page.
-            </p>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h3 className="font-bold text-stone-900 text-sm">Educational & Extension Videos</h3>
+              <InfoHint className="text-stone-500">Manage video tutorials, demonstrations, and online learning clips shown on the landing page.</InfoHint>
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
@@ -638,10 +639,10 @@ export const VideoMediaTab: React.FC<VideoMediaTabProps> = ({
                   <UploadCloud className="w-4 h-4 text-emerald-700" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-stone-900 text-sm">Import Video to Landing Page</h3>
-                  <p className="text-[11px] text-stone-500">
-                    Import from YouTube, device storage, official DA extension catalog, or media library
-                  </p>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h3 className="font-bold text-stone-900 text-sm">Import Video to Landing Page</h3>
+                    <InfoHint className="text-stone-500">Import from YouTube, device storage, official DA extension catalog, or media library</InfoHint>
+                  </div>
                 </div>
               </div>
               <button

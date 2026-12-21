@@ -17,6 +17,7 @@ import { LandingCmsConfig, LegalDocumentsLandingConfig } from '../../../../types
 import { storageService } from '../../../../services/storageService';
 import { ASFRegulatoryDocument } from '../../../../types';
 import { DEFAULT_LEGAL_DOCUMENTS_CONFIG } from '../../../../services/landingCmsService';
+import { InfoHint } from '../../../common/InfoHint';
 
 interface LegalDocumentsTabProps {
   config: LandingCmsConfig;
@@ -83,12 +84,12 @@ export const LegalDocumentsTab: React.FC<LegalDocumentsTabProps> = ({ config, on
           <div className="flex items-center gap-2">
             <Scale className="w-5 h-5 text-emerald-700" />
             <div>
-              <h3 className="font-bold text-stone-900 text-sm">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h3 className="font-bold text-stone-900 text-sm">
                 Landing Page Settings: Legal Decrees & Ordinances
               </h3>
-              <p className="text-[11px] text-stone-500">
-                Configure which municipal statutory ordinances and resolutions are published on the public landing page.
-              </p>
+                <InfoHint className="text-stone-500">Configure which municipal statutory ordinances and resolutions are published on the public landing page.</InfoHint>
+              </div>
             </div>
           </div>
 
@@ -258,13 +259,13 @@ export const LegalDocumentsTab: React.FC<LegalDocumentsTabProps> = ({ config, on
       <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-2xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3 border-stone-100">
           <div>
-            <h4 className="font-bold text-stone-900 text-xs uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h4 className="font-bold text-stone-900 text-xs uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
               <Sparkles className="w-4 h-4 text-amber-500" />
               Featured Legal Documents Selection
             </h4>
-            <p className="text-[11px] text-stone-500">
-              Any newly imported or enacted statutory document is automatically listed here. Check to publish on the landing page.
-            </p>
+              <InfoHint className="text-stone-500">Any newly imported or enacted statutory document is automatically listed here. Check to publish on the landing page.</InfoHint>
+            </div>
           </div>
 
           <div className="flex items-center gap-2">

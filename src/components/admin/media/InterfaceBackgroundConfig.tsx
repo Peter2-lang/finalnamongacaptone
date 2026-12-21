@@ -22,6 +22,7 @@ import {
 import { LandingCmsConfig } from '../../../types/landingCms';
 import { landingCmsService } from '../../../services/landingCmsService';
 import { compressImageFile } from '../../../utils/imageCompressor';
+import { InfoHint } from '../../common/InfoHint';
 
 interface InterfaceBackgroundConfigProps {
   onSaved?: () => void;
@@ -220,12 +221,12 @@ export const InterfaceBackgroundConfig: React.FC<InterfaceBackgroundConfigProps>
               <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
               Interface & Portal Canvas Master
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white flex items-center gap-3">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white flex items-center gap-3">
               🖼 Interface Background
             </h1>
-            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Import a high-resolution background image directly from your device or specify a web image URL to customize the landing page backdrop, visual atmosphere, and overlay contrast.
-            </p>
+              <InfoHint className="text-slate-300">Import a high-resolution background image directly from your device or specify a web image URL to customize the landing page backdrop, visual atmosphere, and overlay contrast.</InfoHint>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">

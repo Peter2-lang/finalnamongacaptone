@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ImagePlus, Loader2, RefreshCw, Save, Trash2, X } from 'lucide-react';
 import { savePrintLogos, usePrintLogos } from '../../hooks/usePrintLogos';
 import { MAX_PRINT_LOGOS, orderedEnabledLogos, type PrintLogo, type PrintLogoPosition } from '../../utils/printLogos';
+import { InfoHint } from './InfoHint';
 
 const MAX_SIDE = 360;
 
@@ -85,8 +86,10 @@ export const PrintLogoManager: React.FC<{ isOpen: boolean; onClose: () => void; 
       <div className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
         <div className="flex items-start justify-between gap-3 border-b border-stone-200 bg-stone-900 px-5 py-4 text-white">
           <div>
-            <h2 id="print-logo-title" className="text-sm font-black">Logos on printed documents</h2>
-            <p className="text-[11px] text-stone-300">The logos set here print on all official reports, masterlists, transmittals, gate passes, and record printouts.</p>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h2 id="print-logo-title" className="text-sm font-black">Logos on printed documents</h2>
+              <InfoHint className="text-stone-300">The logos set here print on all official reports, masterlists, transmittals, gate passes, and record printouts.</InfoHint>
+            </div>
           </div>
           <button type="button" onClick={onClose} disabled={busy} aria-label="Close" className="rounded-lg p-1.5 text-stone-300 hover:bg-white/10 hover:text-white"><X className="h-5 w-5" /></button>
         </div>

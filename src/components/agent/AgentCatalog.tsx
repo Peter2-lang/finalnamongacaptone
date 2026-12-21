@@ -23,6 +23,7 @@ import {
   Eye,
 } from 'lucide-react';
 import { Barangay, SwineRecord } from '../../types';
+import { InfoHint } from '../common/InfoHint';
 
 interface AgentCatalogProps {
   swineList: SwineRecord[];
@@ -170,12 +171,12 @@ export const AgentCatalog: React.FC<AgentCatalogProps> = ({ swineList, barangays
         </div>
 
         <div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
             Ready-to-Sell Swine in Hinunangan
           </h1>
-          <p className="text-xs sm:text-sm text-amber-100/90 mt-1 max-w-3xl leading-relaxed">
-            Direct farmer listings verified by DA Agricultural Extension Workers. Swine are certified healthy with official biosecurity inspection clearance for commercial slaughter and trade.
-          </p>
+            <InfoHint className="text-amber-100/90">Direct farmer listings verified by DA Agricultural Extension Workers. Swine are certified healthy with official biosecurity inspection clearance for commercial slaughter and trade.</InfoHint>
+          </div>
         </div>
       </div>
 

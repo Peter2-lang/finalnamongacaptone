@@ -30,6 +30,7 @@ import {
   SealSLSU,
   SealExtension,
 } from '../../common/OfficialSeals';
+import { InfoHint } from '../../common/InfoHint';
 
 interface InsigniaCardProps {
   logo: OfficialLogoItem;
@@ -408,12 +409,12 @@ export const InsigniaCard: React.FC<InsigniaCardProps> = ({
                   <ShieldCheck className="w-3 h-3" />
                   <span>Configured Official Insignia Editor</span>
                 </div>
-                <h3 className="text-base sm:text-lg font-black text-white leading-tight">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h3 className="text-base sm:text-lg font-black text-white leading-tight">
                   Change Image: {logo.name}
                 </h3>
-                <p className="text-emerald-100/70 text-xs">
-                  {logo.institution} • Changes apply immediately to public portal.
-                </p>
+                  <InfoHint className="text-emerald-100/70">{logo.institution} • Changes apply immediately to public portal.</InfoHint>
+                </div>
               </div>
 
               <button
@@ -583,8 +584,8 @@ export const InsigniaCard: React.FC<InsigniaCardProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          setUrlInput('https://images.unsplash.com/photo-1541888946425-d0fbb186c5f7?auto=format&fit=crop&w=500&q=80');
-                          setCandidateUrl('https://images.unsplash.com/photo-1541888946425-d0fbb186c5f7?auto=format&fit=crop&w=500&q=80');
+                          setUrlInput('https://images.unsplash.com/photo-1604848698030-c434ba08ece1?auto=format&fit=crop&w=500&q=80');
+                          setCandidateUrl('https://images.unsplash.com/photo-1604848698030-c434ba08ece1?auto=format&fit=crop&w=500&q=80');
                           setUrlError(null);
                         }}
                         className="px-2 py-1 rounded-md bg-stone-100 hover:bg-stone-200 text-stone-700 text-[10px] font-mono border border-stone-200"

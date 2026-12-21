@@ -29,6 +29,7 @@ import { downloadCsv } from '../../utils/exportEncoding';
 import { Barangay, SwineRecord, SwineTakeoffRecord, UserAccount } from '../../types';
 import { storageService } from '../../services/storageService';
 import { printDocument } from '../../utils/printUtils';
+import { InfoHint } from '../common/InfoHint';
 
 interface SwineTakeoffManagerProps {
   swineList: SwineRecord[];
@@ -213,12 +214,12 @@ export const SwineTakeoffManager: React.FC<SwineTakeoffManagerProps> = ({
       <div className="bg-gradient-to-r from-emerald-950 via-teal-900 to-stone-900 rounded-3xl p-6 sm:p-8 text-white shadow-xl border border-emerald-800/60 relative overflow-hidden">
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-2 max-w-2xl">
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
               Swine Ready for Take-Off & Dispatch
             </h1>
-            <p className="text-sm text-emerald-100/80 leading-relaxed">
-              Official gate pass issuance, livestock transport vehicle disinfection clearances, and liveweight transit tracking for Hinunangan market-ready hogs dispatched to abattoirs and regional buyers.
-            </p>
+              <InfoHint className="text-emerald-100/80">Official gate pass issuance, livestock transport vehicle disinfection clearances, and liveweight transit tracking for Hinunangan market-ready hogs dispatched to abattoirs and regional buyers.</InfoHint>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -557,10 +558,10 @@ export const SwineTakeoffManager: React.FC<SwineTakeoffManagerProps> = ({
           <div className="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-stone-200 overflow-hidden my-8 animate-in fade-in zoom-in-95">
             <div className="p-5 bg-gradient-to-r from-emerald-900 to-teal-900 text-white flex items-center justify-between">
               <div>
-                <h3 className="font-bold text-lg">Schedule Swine Take-Off & Gate Pass</h3>
-                <p className="text-xs text-emerald-200">
-                  Veterinary biosurveillance transit inspection and dispatch clearance
-                </p>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h3 className="font-bold text-lg">Schedule Swine Take-Off & Gate Pass</h3>
+                  <InfoHint className="text-emerald-200">Veterinary biosurveillance transit inspection and dispatch clearance</InfoHint>
+                </div>
               </div>
               <button
                 onClick={() => {

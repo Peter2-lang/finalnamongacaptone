@@ -246,17 +246,19 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
   ), [suppliedSwineList, isFocal, currentRole, authorizedBarangayName]);
 
   const preferenceOwner=`${currentUser?.id||'guest'}:${currentRole}:${currentUser?.assignedBarangay||''}`;
+  // The registration location picker must not share or rewrite the GIS page's saved filters and URL.
+  const persistPreferences = !isLocationPicker;
   // Map Controls State
-  const [mapMode, setMapMode] = usePagePreference(preferenceOwner,'gis','mapMode','satellite',choice(['street','satellite','terrain'] as const));
+  const [mapMode, setMapMode] = usePagePreference(preferenceOwner,'gis','mapMode','satellite',choice(['street','satellite','terrain'] as const),persistPreferences);
   const [currentZoom, setCurrentZoom] = useState<number>(13);
 
   // Layer Visibility
   // Every layer starts unchecked; whatever the user turns on is remembered for this session.
-  const [showBoundaries, setShowBoundaries] = usePagePreference<boolean>(preferenceOwner,'gis','boundaries',false,flag);
-  const [showSwinePins, setShowSwinePins] = usePagePreference<boolean>(preferenceOwner,'gis','swinePins',false,flag);
-  const [showFarmerPins, setShowFarmerPins] = usePagePreference<boolean>(preferenceOwner,'gis','farmerPins',false,flag);
-  const [showLabels, setShowLabels] = usePagePreference<boolean>(preferenceOwner,'gis','labels',false,flag);
-  const [showHeatmap, setShowHeatmap] = usePagePreference<boolean>(preferenceOwner,'gis','heatmap',false,flag);
+  const [showBoundaries, setShowBoundaries] = usePagePreference<boolean>(preferenceOwner,'gis','boundaries',false,flag,persistPreferences);
+  const [showSwinePins, setShowSwinePins] = usePagePreference<boolean>(preferenceOwner,'gis','swinePins',false,flag,persistPreferences);
+  const [showFarmerPins, setShowFarmerPins] = usePagePreference<boolean>(preferenceOwner,'gis','farmerPins',false,flag,persistPreferences);
+  const [showLabels, setShowLabels] = usePagePreference<boolean>(preferenceOwner,'gis','labels',false,flag,persistPreferences);
+  const [showHeatmap, setShowHeatmap] = usePagePreference<boolean>(preferenceOwner,'gis','heatmap',false,flag,persistPreferences);
   const [heatmapMode, setHeatmapMode] = useState<HeatmapMode>('swine_density');
   const [heatmapClasses, setHeatmapClasses] = useState<SwineHeatmapClass[] | null>(null);
   const [heatmapReadyOnly, setHeatmapReadyOnly] = useState(false);
@@ -264,10 +266,10 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
   const [boundaryOpacity, setBoundaryOpacity] = useState<number>(0.18);
 
   // Filter States
-  const [selectedBarangayFilter,setSelectedBarangayFilter]=usePagePreference(preferenceOwner,'gis','barangay',authorizedBarangayName||selectedBarangay||'all',authorizedBarangayName?choice([authorizedBarangayName]):text);
-  const [selectedSwineType, setSelectedSwineType] = usePagePreference(preferenceOwner,'gis','selectedSwineType','all',text);
-  const [selectedMarketStatus, setSelectedMarketStatus] = usePagePreference(preferenceOwner,'gis','selectedMarketStatus','all',text);
-  const [selectedAsfZone, setSelectedAsfZone] = usePagePreference(preferenceOwner,'gis','selectedAsfZone','all',text);
+  const [selectedBarangayFilter,setSelectedBarangayFilter]=usePagePreference(preferenceOwner,'gis','barangay',authorizedBarangayName||selectedBarangay||'all',authorizedBarangayName?choice([authorizedBarangayName]):text,persistPreferences);
+  const [selectedSwineType, setSelectedSwineType] = usePagePreference(preferenceOwner,'gis','selectedSwineType','all',text,persistPreferences);
+  const [selectedMarketStatus, setSelectedMarketStatus] = usePagePreference(preferenceOwner,'gis','selectedMarketStatus','all',text,persistPreferences);
+  const [selectedAsfZone, setSelectedAsfZone] = usePagePreference(preferenceOwner,'gis','selectedAsfZone','all',text,persistPreferences);
 
   // UI Panels & Feedback
   const [isFilterPanelOpen, setIsFilterPanelOpen] = useState<boolean>(false);
@@ -278,7 +280,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
     return () => document.removeEventListener('keydown', closeOnEscape);
   }, [isFilterPanelOpen]);
   const [isLegendOpen, setIsLegendOpen] = useState<boolean>(() => typeof window === 'undefined' || window.matchMedia('(min-width: 640px)').matches);
-  const [searchTerm, setSearchTerm] = usePagePreference(preferenceOwner,'gis','search','',tagQuery);
+  const [searchTerm, setSearchTerm] = usePagePreference(preferenceOwner,'gis','search','',tagQuery,persistPreferences);
   const [accessWarning, setAccessWarning] = useState<string | null>(null);
   const [selectedBarangayData, setSelectedBarangayData] = useState<BarangayGisMetrics | null>(null);
 

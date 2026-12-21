@@ -14,6 +14,7 @@ import { exportReportExcel, exportReportWord, reportMatrix, saveBlob, type Repor
 import { printDocument } from '../../utils/printUtils';
 import { downloadElementAsPdf } from '../../utils/pdfUtils';
 import { logExportEvent } from '../../services/activityLogApi';
+import { InfoHint } from '../common/InfoHint';
 
 function useStoredState<T>(key: string, initial: T, sanitize: (value: unknown) => T): [T, React.Dispatch<React.SetStateAction<T>>] {
   const [value, setValue] = useState<T>(() => {
@@ -342,8 +343,10 @@ function ReportRowEditor({ columns, row, onClose, onSave, onDelete }: {
       >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h3 className="text-base font-black text-slate-900">{row ? 'Edit report row' : 'Add a row to this report'}</h3>
-            <p className="text-xs text-stone-500">Applies to this report's print and exports only; registry records are not changed.</p>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h3 className="text-base font-black text-slate-900">{row ? 'Edit report row' : 'Add a row to this report'}</h3>
+              <InfoHint className="text-stone-500">Applies to this report's print and exports only; registry records are not changed.</InfoHint>
+            </div>
           </div>
           <button type="button" aria-label="Close" onClick={onClose} className="rounded-lg p-1.5 text-stone-500 hover:bg-stone-100"><X className="h-4 w-4" /></button>
         </div>

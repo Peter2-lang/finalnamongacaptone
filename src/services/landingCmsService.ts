@@ -43,6 +43,8 @@ async function readConfigResponse(path: string): Promise<LandingCmsConfig> {
     method: 'GET',
     headers: getAuthHeaders(),
     cache: 'no-store',
+    // A cold serverless start must not leave the public page on its loading skeleton forever.
+    signal: AbortSignal.timeout(15000),
   });
   const data = await response.json().catch(() => null);
   if (!response.ok || data?.success !== true || !data.config) {

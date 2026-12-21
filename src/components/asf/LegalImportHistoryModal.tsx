@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { LegalImportHistoryRecord } from '../../types/legalImport';
 import { storageService } from '../../services/storageService';
+import { InfoHint } from '../common/InfoHint';
 
 interface LegalAuditLog {
   id: string;
@@ -176,10 +177,10 @@ export const LegalImportHistoryModal: React.FC<LegalImportHistoryModalProps> = (
               <History className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm font-bold sm:text-lg">Legal Decrees &amp; Ordinances Audit Trail</h2>
-              <p className="text-xs text-slate-400">
-                Statutory audit log of municipal decrees, smart imports, OCR extractions, and revisions
-              </p>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2 className="text-sm font-bold sm:text-lg">Legal Decrees &amp; Ordinances Audit Trail</h2>
+                <InfoHint className="text-slate-400">Statutory audit log of municipal decrees, smart imports, OCR extractions, and revisions</InfoHint>
+              </div>
             </div>
           </div>
           <button

@@ -2,9 +2,9 @@ import {test,expect,type Page} from '@playwright/test';
 import * as XLSX from 'xlsx';
 
 // Component fixtures exercise actual React components and Leaflet, without touching a database.
-async function mount(page:Page,component:'GisMap'|'ImportSwineModal'|'PhotoMediaSettings'|'SwineForm'|'SwineFarmRegistrationModal',props:Record<string,unknown>={}){
+async function mount(page:Page,component:'GisMap'|'ImportSwineModal'|'PhotoMediaSettings'|'SwineForm'|'SwineFarmRegistrationModal',props:Record<string,unknown>={},query=''){
  await page.route('**/api/**',r=>r.fulfill({json:{success:true,data:{},settings:{}}}));
- await page.goto('/tests/browser/component-harness.html');
+ await page.goto(`/tests/browser/component-harness.html?ui_swinePins=true${query}`);
  await page.waitForLoadState('networkidle');
  await page.evaluate(async({component,props})=>{
   const load=(path:string)=>import(/* @vite-ignore */ path);
@@ -122,9 +122,11 @@ test('GIS manual pin appears, moves, and remains a separate explicit action',asy
 test('GIS denied GPS permission preserves viewing mode',async({page})=>{
  await page.addInitScript(()=>Object.defineProperty(navigator,'geolocation',{configurable:true,value:{
   getCurrentPosition:(_success:unknown,fail:(error:{code:number})=>void)=>fail({code:1}),
+  watchPosition:(_success:unknown,fail:(error:{code:number})=>void)=>{setTimeout(()=>fail({code:1}),0);return 1;},
+  clearWatch:()=>{},
  }}));
  await mount(page,'GisMap');
- await page.getByRole('button',{name:'Locate Me',exact:true}).click();
+ await page.getByRole('button',{name:'Locate me (live GPS)',exact:true}).click();
  await expect(page.getByRole('alert')).toContainText('Location permission was denied.');
  expect(await page.evaluate(()=>(window as any).auditMap.getZoom())).toBe(13);
  expect(await page.evaluate(()=>(window as any).auditPicks)).toEqual([]);
@@ -146,10 +148,14 @@ test('GIS zoom, pan, reset, GPS and explicit location selection',async({page,con
  await mount(page,'GisMap');await expect(page.locator('.leaflet-container')).toBeVisible();
  const initialLegend=page.getByRole('button',{name:'Close map legend'});if(await initialLegend.isVisible())await initialLegend.click();
  const zoom=()=>page.evaluate(()=>(window as any).auditMap.getZoom());
- await page.getByRole('button',{name:'Zoom In (+)',exact:true}).click();await expect.poll(zoom).toBe(14);
- await page.getByRole('button',{name:'Zoom Out (−)',exact:true}).click();await expect.poll(zoom).toBe(13);
+ // With GPS permission already granted the map first centres on the live position; measure from there.
+ await page.waitForTimeout(1500);await expect.poll(()=>page.evaluate(()=>(window as any).auditMap._animatingZoom || false)).toBe(false);
+ const z0=await zoom();
+ await page.getByRole('button',{name:'Zoom Out (−)',exact:true}).click();await expect.poll(zoom).toBe(z0-1);
+ await page.getByRole('button',{name:'Zoom In (+)',exact:true}).click();await expect.poll(zoom).toBe(z0);
+ await page.getByRole('button',{name:'Zoom Out (−)',exact:true}).click();await expect.poll(zoom).toBe(z0-1);
  if(info.project.name==='desktop'){
- await page.locator('.leaflet-container').dblclick({position:{x:210,y:360},force:true});await expect.poll(zoom).toBe(14);
+ await page.locator('.leaflet-container').dblclick({position:{x:210,y:360},force:true});await expect.poll(zoom).toBe(z0);
  await expect.poll(()=>page.evaluate(()=>(window as any).auditMap._animatingZoom || false)).toBe(false);
  const close=page.getByRole('button',{name:'Close barangay information'});if(await close.isVisible())await close.click();
  const legend=page.getByRole('button',{name:'Close map legend'});if(await legend.isVisible())await legend.click();
@@ -159,7 +165,7 @@ test('GIS zoom, pan, reset, GPS and explicit location selection',async({page,con
  await expect.poll(()=>page.evaluate(()=>(window as any).auditMap.getCenter().lng)).not.toBe(before);
  }
  await page.getByRole('button',{name:'Reset View',exact:true}).click();await expect.poll(zoom).toBe(13);
- await page.getByRole('button',{name:'Locate Me',exact:true}).click();await expect.poll(zoom).toBe(16);
+ await page.getByRole('button',{name:/Locate me \(live GPS\)|Centre on my live location/}).click();await expect.poll(zoom).toBeGreaterThanOrEqual(16);
  expect(await page.evaluate(()=>(window as any).auditMap.getCenter().lat)).toBeCloseTo(10.42,3);
  expect(await page.evaluate(()=>(window as any).auditPicks)).toEqual([]);
  await page.getByRole('button',{name:'Select Location for Registration',exact:false}).click();
@@ -227,7 +233,8 @@ for(const role of ['admin','focal','agent'])test(`GIS ${role} markers obey visib
 });
 
 test('GIS boundaries, heatmap and base layers stay in viewing mode',async({page})=>{
- await mount(page,'GisMap');await expect(page.locator('.leaflet-container')).toBeVisible();
+ // Boundary polygons are an opt-in layer.
+ await mount(page,'GisMap',{},'&ui_boundaries=true');await expect(page.locator('.leaflet-container')).toBeVisible();
  const boundary=page.locator('.leaflet-overlay-pane path.leaflet-interactive').first();
  await boundary.dispatchEvent('click');
  await expect(page.getByText('Total Swine Heads',{exact:true})).toBeVisible();
@@ -305,8 +312,11 @@ test('JSON import detects late fields, confirms definitions and waits for persis
  await expect(page.getByRole('heading',{name:'Import Results'})).toBeVisible();
  expect(submissions).toHaveLength(1);expect(submissions[0].records[0].customFields.vaccinated).toBe(true);
  expect(submissions[0].newFields.some((field:any)=>field.fieldKey==='feeding_type')).toBe(true);
- const cache=await page.evaluate(()=>Object.entries(localStorage).filter(([key])=>key.includes('swine')||key.includes('registry_form')));
- expect(JSON.stringify(cache)).toContain('Mixed Feeds');expect(JSON.stringify(cache)).toContain('feeding_type');
+ // Swine records are cached in memory/IndexedDB (not localStorage); the form schema stays in localStorage.
+ const records=await page.evaluate(async(modulePath)=>{const {storageService}=await import(/* @vite-ignore */ modulePath);return JSON.stringify(storageService.getSwineRecords());},'/src/services/storageService.ts');
+ expect(records).toContain('Mixed Feeds');
+ const cache=await page.evaluate(()=>Object.entries(localStorage).filter(([key])=>key.includes('registry_form')));
+ expect(JSON.stringify(cache)).toContain('feeding_type');
 });
 
 test('invalid JSON and backend rejection never show a successful import',async({page})=>{
@@ -366,7 +376,7 @@ test('registration requires an actual farm pin and keeps form coordinates aligne
 });
 
 test('registration device GPS fills exact farm coordinates and detects its barangay', async ({page}) => {
- await page.addInitScript(()=>Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:(success:any)=>success({coords:{latitude:10.401804141,longitude:125.18452409}})}}));
+ await page.addInitScript(()=>Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:(success:any)=>success({coords:{latitude:10.401804141,longitude:125.18452409,accuracy:5}}),watchPosition:(success:any)=>{setTimeout(()=>success({coords:{latitude:10.401804141,longitude:125.18452409,accuracy:5},timestamp:Date.now()}),0);return 1;},clearWatch:()=>{}}}));
  await mount(page,'SwineForm');
  await page.getByRole('button',{name:'Current GPS',exact:true}).click();
  await expect(page.locator('input[placeholder="10.3969"]')).toHaveValue('10.401804141');

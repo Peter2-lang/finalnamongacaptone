@@ -46,6 +46,7 @@ import { LegalSmartImportModal } from './LegalSmartImportModal';
 import { LegalImportHistoryModal } from './LegalImportHistoryModal';
 import { LegalDocumentOriginalViewerModal } from './LegalDocumentOriginalViewerModal';
 import { ConfirmDialog } from '../common/ConfirmDialog';
+import { InfoHint } from '../common/InfoHint';
 
 interface ASFOrdinanceModuleProps {
   barangays?: Barangay[];
@@ -770,12 +771,12 @@ export const ASFOrdinanceModule: React.FC<ASFOrdinanceModuleProps> = ({
                     <Shield className="w-6 h-6 text-emerald-200" />
                   </div>
                   <div>
-                    <h4 className="text-sm font-bold">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <h4 className="text-sm font-bold">
                       Municipal Livestock Task Force (MLTF) – Section 7 &amp; 8
                     </h4>
-                    <p className="text-xs text-emerald-100 mt-1 leading-relaxed">
-                      Statutory administrative body tasked with formulating the Implementing Rules and Regulations (IRR), conducting regular inspections, verifying public complaints, issuing Notices of Violation, and enforcing farm closures and dismantling of unauthorized structures.
-                    </p>
+                      <InfoHint className="text-emerald-100">Statutory administrative body tasked with formulating the Implementing Rules and Regulations (IRR), conducting regular inspections, verifying public complaints, issuing Notices of Violation, and enforcing farm closures and dismantling of unauthorized structures.</InfoHint>
+                    </div>
                   </div>
                 </div>
 
@@ -883,12 +884,12 @@ export const ASFOrdinanceModule: React.FC<ASFOrdinanceModuleProps> = ({
                 <div className="bg-stone-50 p-6 rounded-2xl border border-stone-200 text-center space-y-3">
                   <Paperclip className="w-8 h-8 text-stone-400 mx-auto" />
                   <div>
-                    <h4 className="text-xs font-bold text-stone-800">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <h4 className="text-xs font-bold text-stone-800">
                       Official Scanned Legal Documents &amp; Enactment Certifications
                     </h4>
-                    <p className="text-xs text-stone-500 mt-1 max-w-md mx-auto">
-                      Scanned true copies of the signed ordinance, Sangguniang Bayan minutes, and posting certifications.
-                    </p>
+                      <InfoHint className="text-stone-500">Scanned true copies of the signed ordinance, Sangguniang Bayan minutes, and posting certifications.</InfoHint>
+                    </div>
                   </div>
                   {isAdmin && <div className="pt-2">
                     <label className="inline-flex items-center gap-2 px-4 py-2 bg-white hover:bg-stone-100 border border-stone-300 text-stone-800 rounded-xl text-xs font-bold cursor-pointer transition shadow-2xs">

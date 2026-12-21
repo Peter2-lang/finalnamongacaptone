@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { FormInput, Plus, Trash2, Edit, Save, X, CheckCircle, ShieldCheck, Tag, User } from 'lucide-react';
 import { DynamicFormField } from '../../types';
 import { storageService } from '../../services/storageService';
+import { InfoHint } from '../common/InfoHint';
 
 interface ManageRegistryFormsProps {
   onRefresh: () => void;
@@ -124,11 +125,11 @@ export const ManageRegistryForms: React.FC<ManageRegistryFormsProps> = ({ onRefr
         <div>
           <div className="flex items-center gap-2">
             <FormInput className="w-5 h-5 text-emerald-700" />
-            <h2 className="text-xl font-bold text-stone-900">Dynamic Registry Form Builder</h2>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h2 className="text-xl font-bold text-stone-900">Dynamic Registry Form Builder</h2>
+              <InfoHint className="text-stone-500">Add, update, or remove custom input fields and compliance checklists in the official Swine & Farmer registration forms.</InfoHint>
+            </div>
           </div>
-          <p className="text-xs text-stone-500 mt-0.5">
-            Add, update, or remove custom input fields and compliance checklists in the official Swine & Farmer registration forms.
-          </p>
         </div>
       </div>
 

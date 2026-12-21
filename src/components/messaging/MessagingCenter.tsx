@@ -29,6 +29,7 @@ import { Barangay, MessageItem, UserAccount } from '../../types';
 import { storageService } from '../../services/storageService';
 import { messagesApi } from '../../services/api';
 import { offlineSyncEngine } from '../../services/offlineSyncEngine';
+import { InfoHint } from '../common/InfoHint';
 
 interface MessagingCenterProps {
   barangays: Barangay[];
@@ -220,10 +221,10 @@ export const MessagingCenter: React.FC<MessagingCenterProps> = ({
             <Megaphone className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-xl font-bold text-stone-900">Barangay Agriculture Dispatch & Messaging</h2>
-            <p className="text-xs text-stone-500">
-              Direct communication link between Municipal Agriculture Office and all 40 Hinunangan barangay focal persons.
-            </p>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h2 className="text-xl font-bold text-stone-900">Barangay Agriculture Dispatch & Messaging</h2>
+              <InfoHint className="text-stone-500">Direct communication link between Municipal Agriculture Office and all 40 Hinunangan barangay focal persons.</InfoHint>
+            </div>
           </div>
         </div>
 

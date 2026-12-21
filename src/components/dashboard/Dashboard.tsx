@@ -57,6 +57,7 @@ import {
 import { Barangay, SwineRecord, UserAccount, UserRole } from '../../types';
 import { getBarangayASFZone, shouldShowASFWarning } from '../../utils/swineRegistryLogic';
 import { useLanguage } from '../../context/LanguageContext';
+import { InfoHint } from '../common/InfoHint';
 
 interface DashboardProps {
   swineList: SwineRecord[];
@@ -316,20 +317,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <span className="text-slate-400">•</span>
             <span className="text-xs text-slate-500 font-medium">{t('header_location', 'Municipality of Hinunangan • DA-MAO')}</span>
           </div>
-          <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight mt-1.5">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight mt-1.5">
             {currentRole === 'focal'
               ? `Barangay ${currentUser?.assignedBarangay || 'Focal'} Livestock Registry`
               : currentRole === 'agent'
               ? 'Market Ready Swine Catalog & Trader Dashboard'
               : t('app_title', 'Hinunangan Swine Registry & Biosurveillance')}
           </h2>
-          <p className="text-xs text-slate-600 mt-1 max-w-2xl">
-            {currentRole === 'focal'
+            <InfoHint className="text-slate-600">{currentRole === 'focal'
               ? `Real-time monitoring of hog raisers, biosecurity compliance, and transit clearances for Brgy. ${currentUser?.assignedBarangay}.`
               : currentRole === 'agent'
               ? 'Real-time verified inventory of market-ready hogs from registered Hinunangan farmers.'
-              : t('app_tagline', 'Real-time municipal-wide monitoring across 40 barangays with offline synchronization, GIS mapping, and clearance issuance.')}
-          </p>
+              : t('app_tagline', 'Real-time municipal-wide monitoring across 40 barangays with offline synchronization, GIS mapping, and clearance issuance.')}</InfoHint>
+          </div>
         </div>
 
         {/* Action Toolbar & Scope Filter */}
@@ -548,11 +549,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <BarChart3 className="w-5 h-5 text-emerald-700" />
-              <h3 className="font-black text-slate-900 text-base">Livestock Visual Analytics & Charts</h3>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h3 className="font-black text-slate-900 text-base">Livestock Visual Analytics & Charts</h3>
+                <InfoHint className="text-slate-500">Select your preferred visual graph representation and dataset metric dimension.</InfoHint>
+              </div>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Select your preferred visual graph representation and dataset metric dimension.
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -1084,8 +1085,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-amber-600" />
             <div>
-              <h3 className="font-bold text-stone-900 text-sm">Incoming Available to Sell Swine</h3>
-              <p className="text-[11px] text-stone-500">Market-ready livestock available for meat traders and butchers</p>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h3 className="font-bold text-stone-900 text-sm">Incoming Available to Sell Swine</h3>
+                <InfoHint className="text-stone-500">Market-ready livestock available for meat traders and butchers</InfoHint>
+              </div>
             </div>
           </div>
           <button

@@ -3,6 +3,7 @@ import React from 'react';
 import { X, Sparkles, Scale, Calendar, CheckCircle2, ChevronRight, Info, AlertTriangle } from 'lucide-react';
 import { SWINE_GROWTH_MATRIX, GrowthMatrixStage } from '../../utils/swineMatrixCalculator';
 import { SwineType } from '../../types';
+import { InfoHint } from '../common/InfoHint';
 
 interface SwineMatrixModalProps {
   isOpen: boolean;
@@ -41,12 +42,12 @@ export const SwineMatrixModal: React.FC<SwineMatrixModalProps> = ({
               <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
                 Philippine Swine Performance Standard
               </span>
-              <h3 className="text-xl font-black leading-tight">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h3 className="text-xl font-black leading-tight">
                 Automated Swine Age, Category & Weight Matrix
               </h3>
-              <p className="text-xs text-emerald-200 mt-0.5">
-                DA-BAI standardized growth velocity, feeding transitions, and market readiness thresholds
-              </p>
+                <InfoHint className="text-emerald-200">DA-BAI standardized growth velocity, feeding transitions, and market readiness thresholds</InfoHint>
+              </div>
             </div>
           </div>
           <button

@@ -12,7 +12,7 @@ export async function fixture(page:Page,role:string,state:{records:any[];baranga
  await page.route('**/api/**',async route=>{
   const path=new URL(route.request().url()).pathname;
   let data:any=[];
-  if(path==='/api/swine-records')data=state.records;
+  if(path==='/api/swine-records'){const archived=new URL(route.request().url()).searchParams.get('isArchived');data=archived===null?state.records:state.records.filter(record=>Boolean(record.isArchived)===(archived==='true'));}
   else if(path==='/api/barangays'&&state.barangays)data=state.barangays;
   else if(path.includes('biosecurity')&&path.includes('audit')&&state.audits)data=state.audits;
   else if(path==='/api/auth/profile'||path==='/api/auth/superadmin-profile')data=profile;
@@ -24,7 +24,7 @@ export async function fixture(page:Page,role:string,state:{records:any[];baranga
   else if(path==='/api/health')return route.fulfill({json:{service:'hinunangan-swine-registry',status:'healthy',database:'connected',schema:'ready',cloud:'online',authentication:'available'}});
   else if(path==='/api/sync/pull')data={swineRecords:state.records,certificates:[],messages:[]};
   else if(path.startsWith('/api/settings'))data={};
-  await route.fulfill({json:{success:true,data,total:0,count:0,schema:path.includes('registry-schema')?{version:1,sections:[]}:undefined,config:path.includes('landing')?INITIAL_LANDING_CMS_CONFIG:undefined,theme:path.includes('sidebar-theme')?{}:undefined}});
+  await route.fulfill({json:{success:true,data,total:Array.isArray(data)?data.length:0,count:Array.isArray(data)?data.length:0,schema:path.includes('registry-schema')?{version:1,sections:[]}:undefined,config:path.includes('landing')?INITIAL_LANDING_CMS_CONFIG:undefined,theme:path.includes('sidebar-theme')?{}:undefined}});
  });
  await page.addInitScript(({token,authUser,project})=>localStorage.setItem(`sb-${project}-auth-token`,JSON.stringify({access_token:token,refresh_token:'isolated-fixture',expires_at:Math.floor(Date.now()/1000)+3600,expires_in:3600,token_type:'bearer',user:authUser})),{token,authUser,project});
 }

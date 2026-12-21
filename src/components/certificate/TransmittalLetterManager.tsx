@@ -25,6 +25,7 @@ import { storageService } from '../../services/storageService';
 import { SealBagongPilipinas, SealDA, SealMunicipality } from '../common/OfficialSeals';
 import { downloadElementAsPdf } from '../../utils/pdfUtils';
 import { printDocument } from '../../utils/printUtils';
+import { InfoHint } from '../common/InfoHint';
 
 interface TransmittalLetterManagerProps {
   currentUser?: UserAccount | null;
@@ -188,12 +189,12 @@ For your information and official file.`,
             <Send className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-base font-black text-slate-900">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h2 className="text-base font-black text-slate-900">
               Transmittal Letters Management
             </h2>
-            <p className="text-xs text-stone-500">
-              Official memoranda transmitting swine masterlists, clearances, and biosecurity audits
-            </p>
+              <InfoHint className="text-stone-500">Official memoranda transmitting swine masterlists, clearances, and biosecurity audits</InfoHint>
+            </div>
           </div>
         </div>
 

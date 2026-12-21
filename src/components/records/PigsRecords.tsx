@@ -101,6 +101,7 @@ import {
   shouldShowASFWarning,
 } from '../../utils/swineRegistryLogic';
 import { useLanguage } from '../../context/LanguageContext';
+import { InfoHint } from '../common/InfoHint';
 
 /**
  * Highlights text segments that match the search query in real time
@@ -1934,13 +1935,13 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
         <div className="bg-white p-5 rounded-2xl border border-emerald-200 shadow-sm space-y-3 animate-fadeIn">
           <div className="flex items-center justify-between border-b border-stone-100 pb-2">
             <div>
-              <h3 className="font-bold text-xs text-stone-900 flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h3 className="font-bold text-xs text-stone-900 flex items-center gap-1.5">
                 <Columns className="w-4 h-4 text-emerald-700" />
                 {t('records_customize_cols_title', 'Customize Swine Records Table Columns')}
               </h3>
-              <p className="text-[11px] text-stone-500">
-                {t('records_customize_cols_desc', 'Toggle column visibility to personalize your records view.')}
-              </p>
+                <InfoHint className="text-stone-500">{t('records_customize_cols_desc', 'Toggle column visibility to personalize your records view.')}</InfoHint>
+              </div>
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -4194,10 +4195,10 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
               <div className="flex items-center gap-2">
                 <Printer className="w-5 h-5 text-emerald-400" />
                 <div>
-                  <h3 className="font-bold text-sm">Print Official Swine Registry Summary Report</h3>
-                  <p className="text-[10px] text-stone-400">
-                    Official Municipal Agriculture Document with Customizable Logos & Recalculated Business Rules
-                  </p>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h3 className="font-bold text-sm">Print Official Swine Registry Summary Report</h3>
+                    <InfoHint className="text-stone-400">Official Municipal Agriculture Document with Customizable Logos & Recalculated Business Rules</InfoHint>
+                  </div>
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -4459,10 +4460,10 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
               <div className="flex items-center gap-2.5">
                 <Printer className="w-5 h-5 text-emerald-300" />
                 <div>
-                  <h3 className="font-bold text-sm"><InterfaceText source="Select Columns to Print" /></h3>
-                  <p className="text-[11px] text-emerald-200/80">
-                    Choose which fields appear on the printed official summary report
-                  </p>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h3 className="font-bold text-sm"><InterfaceText source="Select Columns to Print" /></h3>
+                    <InfoHint className="text-emerald-200/80">Choose which fields appear on the printed official summary report</InfoHint>
+                  </div>
                 </div>
               </div>
               <button
