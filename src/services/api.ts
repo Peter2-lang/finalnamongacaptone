@@ -502,6 +502,16 @@ export const certificatesApi = {
       throw new Error(data?.error || 'Unable to archive certificate in database.');
     }
   },
+
+  /** Removes a certificate template from use (kept in the database for already-issued certificates). */
+  async deleteTemplate(templateId: string): Promise<void> {
+    const res = await fetchReadBounded(`/api/certificate-templates/${encodeURIComponent(templateId)}`, {
+      method: 'DELETE',
+      headers: await getFreshAuthHeaders(),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.success) throw new Error(data?.error || `Unable to delete the template (${res.status}).`);
+  },
 };
 
 export const messagesApi = {

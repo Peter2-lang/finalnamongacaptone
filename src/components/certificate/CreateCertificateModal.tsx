@@ -54,6 +54,25 @@ const CERTIFICATE_REGISTRY_DATA_KEYS = new Set([
   'color_description', 'animal_type',
 ]);
 
+const PLACEHOLDER_LABELS: Record<string, string> = {
+  farmer_name: 'Farmer name', resident_name: 'Farmer name', farmer_address: 'Farmer address', barangay: 'Barangay',
+  number_of_pigs: 'Swine selected', heads: 'Swine selected', number_of_pigs_words: 'Swine selected',
+  swine_identification: 'Swine selected', buyer_name: 'Buyer name', buyer_address: 'Buyer address',
+  destination: 'Destination', price_per_kilo: 'Price', purpose: 'Purpose', or_number: 'O.R. number',
+  amount_paid: 'Amount paid', swine_age: 'Swine age', female_count: 'Female count', male_count: 'Male count',
+  color_description: 'Colour / breed', association_name: 'Association', farmer_age_civil_status: 'Civil status / age',
+  date_issued: 'Date issued', issue_date: 'Date issued', date_issued_long: 'Date issued',
+};
+const AUTOMATIC_PLACEHOLDERS = new Set(['municipality', 'province', 'certificate_number', 'issued_at', 'transport_origin', 'punong_barangay', 'total_price', 'animal_type']);
+
+/** Placeholders written in a template's text, e.g. {{purok}} → purok. */
+export function templatePlaceholderKeys(text: string | undefined): string[] {
+  return Array.from(new Set(Array.from((text || '').matchAll(/\{\{\s*([\w.-]+)\s*\}\}/g), match => match[1].toLowerCase())));
+}
+
+const labelForKey = (key: string) => PLACEHOLDER_LABELS[key]
+  || key.replace(/[_.-]+/g, ' ').replace(/\bctc\b/i, 'CTC').replace(/\bno\b/i, 'No.').replace(/^\w/, letter => letter.toUpperCase());
+
 export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
   isOpen,
   onClose,
@@ -273,6 +292,18 @@ export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
     const savedSwine = swineList.find(sw => savedSwineIds.includes(sw.id));
     // Always follow the saved swine's farmer; a farmer without an ID is matched by name.
     if (savedSwineIds.length > 0 || initialData.farmerId) setSelectedFarmerId(savedSwine?.farmerId || initialData.farmerId || '');
+    if (!savedSwineIds.length && initialData.farmerName) {
+      // Only the farmer is known: select that farmer's registered swine in the barangay.
+      const barangayName = String(initialData.barangay || initialData.farmerBarangay || '').trim().toLowerCase();
+      const name = String(initialData.farmerName).trim().toLowerCase();
+      const records = swineList.filter(sw =>
+        (!barangayName || sw.barangay.trim().toLowerCase() === barangayName) &&
+        (initialData.farmerId ? sw.farmerId === initialData.farmerId : sw.farmerName.trim().toLowerCase() === name));
+      setSelectedFarmerId(records[0]?.farmerId || initialData.farmerId || '');
+      setSelectedSwineIds(records.map(sw => sw.id));
+      if (initialData.femaleCount === undefined) setFemaleCount(records.filter(sw => sw.gender === 'female').length);
+      if (initialData.maleCount === undefined) setMaleCount(records.filter(sw => sw.gender === 'male' || sw.gender === 'castrated').length);
+    }
   }, [isOpen, initialData]);
 
   useEffect(() => {
@@ -413,6 +444,30 @@ export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
       activeDataContext[field.key] = field.defaultValue;
     }
   });
+  // Every {{placeholder}} the template text uses gets an input, so nothing prints as raw {{...}}.
+  const usedPlaceholders = templatePlaceholderKeys(`${activeTemplate.bodyTemplate || ''}\n${activeTemplate.noteText || ''}`);
+  const extraTemplateFields = [
+    ...(activeTemplate.templateFields || []).filter(field => !CERTIFICATE_REGISTRY_DATA_KEYS.has(field.key)),
+    ...usedPlaceholders
+      .filter(key => !CERTIFICATE_REGISTRY_DATA_KEYS.has(key) && !AUTOMATIC_PLACEHOLDERS.has(key) && !PLACEHOLDER_LABELS[key])
+      .filter(key => !(activeTemplate.templateFields || []).some(field => field.key.toLowerCase() === key))
+      .map(key => ({ key, label: labelForKey(key), required: false, defaultValue: '' })),
+  ];
+  const isBlankValue = (value: unknown) => value === undefined || value === null || String(value).trim() === '' || String(value).trim() === '—' || (typeof value === 'number' && value === 0);
+  // What this template needs, and which of those are still empty (shown as a checklist).
+  const neededDetails = Array.from(new Map(usedPlaceholders
+    .filter(key => !AUTOMATIC_PLACEHOLDERS.has(key))
+    .map(key => {
+      const label = labelForKey(key);
+      const value = ['number_of_pigs', 'heads', 'number_of_pigs_words', 'swine_identification'].includes(key)
+        ? selectedSwineRecords.length
+        : activeDataContext[key];
+      return [label, { label, done: !isBlankValue(value) }] as const;
+    })).values());
+  if (activeTemplate.receipt?.showReceiptBox) {
+    neededDetails.push({ label: 'O.R. number', done: Boolean(orNumber.trim()) }, { label: 'Amount paid', done: amountPaid !== '' && Number.isFinite(Number(amountPaid)) });
+  }
+  const missingDetails = Array.from(new Map(neededDetails.filter(item => !item.done).map(item => [item.label, item])).values());
 
   const handleArchiveCertificate = async () => {
     const certRef = initialData?.controlNumber || initialData?.certificateNo || initialData?.id;
@@ -437,8 +492,16 @@ export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
       setSaveError('Review the populated certificate preview before issuing.');
       return;
     }
-    if (!farmerName.trim() || !selectedBarangay || selectedSwineRecords.length < 1) {
-      setSaveError('Select a registered farmer and at least one registered swine before issuing.');
+    if (!farmerName.trim() || !selectedBarangay) {
+      setSaveError('Choose the farmer under "Quick Select Registered Raiser" before issuing.');
+      setActiveTab('form');
+      return;
+    }
+    if (selectedSwineRecords.length < 1) {
+      setSaveError(farmerSwineRecords.length
+        ? 'Tick at least one swine under "Registered swine to include" before issuing.'
+        : `No registered swine of ${farmerName.trim()} were found in Barangay ${selectedBarangay}. Choose the farmer under "Quick Select Registered Raiser".`);
+      setActiveTab('form');
       return;
     }
     if (!barangays.some(barangay => barangay.name === selectedBarangay)) {
@@ -675,6 +738,26 @@ export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
                 </div>
               </div>
 
+              {neededDetails.length > 0 && (
+                <div className={`rounded-2xl border p-4 ${missingDetails.length ? 'border-amber-200 bg-amber-50' : 'border-emerald-200 bg-emerald-50'}`} aria-label="Details this certificate needs">
+                  <p className={`text-xs font-black ${missingDetails.length ? 'text-amber-900' : 'text-emerald-900'}`}>
+                    {missingDetails.length
+                      ? `This certificate still needs ${missingDetails.length} detail${missingDetails.length === 1 ? '' : 's'}`
+                      : 'All details this certificate uses are filled in'}
+                  </p>
+                  <ul className="mt-2 flex flex-wrap gap-1.5">
+                    {Array.from(new Map(neededDetails.map(item => [item.label, item])).values()).map(item => (
+                      <li key={item.label} className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${item.done ? 'bg-emerald-100 text-emerald-800' : 'bg-white text-amber-900 ring-1 ring-amber-300'}`}>
+                        {item.done ? '✓' : '•'} {item.label}
+                      </li>
+                    ))}
+                  </ul>
+                  {missingDetails.length > 0 && (
+                    <p className="mt-2 text-[11px] text-amber-900">Empty details print as lines to write on. Fill them here to print them typed.</p>
+                  )}
+                </div>
+              )}
+
               {/* Form Grid 1: Raiser & Barangay */}
               <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-4">
                 <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 border-b border-stone-100 pb-2 flex items-center gap-2">
@@ -769,12 +852,9 @@ export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
                     />
                   </div>
                 </div>
-                {(activeTemplate.templateFields || []).filter(field =>
-                  !CERTIFICATE_REGISTRY_DATA_KEYS.has(field.key)
-                ).length > 0 && (
+                {extraTemplateFields.length > 0 && (
                   <div className="grid grid-cols-1 gap-4 border-t border-stone-100 pt-4 sm:grid-cols-2">
-                    {(activeTemplate.templateFields || [])
-                      .filter(field => !CERTIFICATE_REGISTRY_DATA_KEYS.has(field.key))
+                    {extraTemplateFields
                       .map(field => (
                         <div key={field.key}>
                           <label className="mb-1 block text-xs font-bold text-slate-700">

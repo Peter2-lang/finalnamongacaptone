@@ -14,7 +14,7 @@ const template = {
   documentType: 'Barangay Certification', documentTitle: 'BARANGAY CERTIFICATION', pageSize: 'A4', orientation: 'portrait',
   header: { countryText: 'Republic of the Philippines', provinceText: 'PROVINCE OF SOUTHERN LEYTE', municipalityText: 'Municipality of Hinunangan', borderStyle: 'single' },
   logos: [], watermark: { enabled: false, type: 'municipality', opacity: 0.12, position: 'center', size: 'large' },
-  bodyTemplate: 'This is to certify that {{farmer_name}} of Barangay {{barangay}}, residing at {{farmer_address}}, Comm. Tax Cert. {{ctc_number}}.', signatories: [],
+  bodyTemplate: 'This is to certify that {{farmer_name}} of Barangay {{barangay}}, residing at {{farmer_address}}, Comm. Tax Cert. {{ctc_number}}, Purok {{purok}}.', signatories: [],
   receipt: { showReceiptBox: false, formatStyle: 'standard' }, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
 };
 
@@ -44,12 +44,44 @@ test('Generate Certificate opens the issuing form filled from that farmer and sw
   const printButton = page.getByRole('button', { name: 'Print Document' });
   await expect(printButton).toBeEnabled();
   const certificate = page.locator('[data-print-document="certificate"]');
-  await expect(certificate).toContainText('This is to certify that Farmer Bravo of Barangay Ambacon, residing at Purok 2, Ambacon, Comm. Tax Cert. ________________.');
+  await expect(certificate).toContainText('This is to certify that Farmer Bravo of Barangay Ambacon, residing at Purok 2, Ambacon, Comm. Tax Cert. ________________, Purok ________________.');
   await expect(certificate).not.toContainText(/not an issued certificate|\{\{/i);
   await page.evaluate(() => { (window as any).printed = 0; window.print = () => { (window as any).printed++; }; });
   await printButton.click();
   await expect.poll(() => page.evaluate(() => (window as any).printed)).toBe(1);
   await expect(page.getByRole('button', { name: 'Download PDF' })).toBeEnabled();
+
+  // Opening the issuing form again keeps this farmer's swine selected, and every placeholder of the
+  // template gets an input plus a checklist of what is still empty.
+  await page.getByRole('button', { name: 'Issue Official Certificate' }).click();
+  await expect(page.getByRole('checkbox', { name: /HIN-2026-0201/ })).toBeChecked();
+  const needed = page.getByLabel('Details this certificate needs');
+  await expect(needed).toContainText('still needs');
+  await expect(needed).toContainText('CTC number');
+  await page.getByPlaceholder('Enter purok').fill('3');
+  await page.getByPlaceholder('Enter ctc number').fill('CTC-123');
+  await expect(needed.getByText('✓ Purok')).toBeVisible();
+  await page.keyboard.press('Escape');
+});
+
+test('an administrator can delete a certificate template', async ({ page }, info) => {
+  test.skip(info.project.name === 'mobile', 'Same flow; covered on desktop.');
+  await fixture(page, 'admin', { records, barangays: [{ id: 'b-1', name: 'Ambacon' }] });
+  const second = { ...template, id: 'tpl-cert-2', name: 'Second template' };
+  let deleted = '';
+  await page.route('**/api/module-data/certificate_templates', route =>
+    route.request().method() === 'GET' ? route.fulfill({ json: { success: true, data: deleted ? [second] : [template, second] } }) : route.fallback(),
+  );
+  await page.route('**/api/certificate-templates/*', route => {
+    deleted = decodeURIComponent(route.request().url().split('/').pop() || '');
+    return route.fulfill({ json: { success: true } });
+  });
+  await page.goto('/certificate');
+  await page.getByText('Template actions').click();
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Delete this template' }).click();
+  await expect.poll(() => deleted).not.toBe('');
+  await expect(page.getByText(/Template ".*" deleted\./)).toBeVisible();
 });
 
 // 1x1 PNG
