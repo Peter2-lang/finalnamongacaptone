@@ -210,6 +210,10 @@ const focalSaved = await saveCertificateTemplate({
 assert.equal(focalSaved.logos[0].storagePath, 'barangays/ambacon/certificate-assets/1-seal.png', 'a focal person saves their own barangay logo');
 assert.equal(focalSaved.sourceDocument, undefined, 'a focal person cannot attach an import source');
 assert.equal((await saveCertificateTemplate({ ...focalTemplate, name: 'Edited by focal' }, focalScope)).name, 'Edited by focal');
+assert.equal(
+  (await saveCertificateTemplate({ ...focalTemplate, header: { ...focalTemplate.header, barangayText: 'BARANGAY TUBURAN' } }, focalScope)).header.barangayText,
+  'BARANGAY AMBACON', 'a focal person cannot put another barangay in the header',
+);
 const forbidden = (error: unknown) => (error as { code?: string }).code === '403' && /^Focal Persons can only/.test((error as Error).message);
 for (const barangay of ['Tuburan', 'All', '']) {
   await assert.rejects(saveCertificateTemplate({ ...focalTemplate, id: 'x', barangay }, focalScope), forbidden, `not for "${barangay}"`);
