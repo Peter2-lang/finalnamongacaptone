@@ -12,6 +12,8 @@ interface DynamicCertificateViewProps {
   containerRef?: React.RefObject<HTMLDivElement | null>;
   isPrintMode?: boolean;
   previewOnly?: boolean;
+  /** Print missing values as write-in lines (a certificate printed before it is issued). */
+  writeInBlanks?: boolean;
 }
 
 // Helper to render a specific logo item
@@ -120,6 +122,7 @@ export const DynamicCertificateView: React.FC<DynamicCertificateViewProps> = ({
   data,
   containerRef,
   previewOnly = false,
+  writeInBlanks = false,
 }) => {
   const templateBarangay = template.barangay.toLowerCase() === 'all' ? '' : template.barangay;
   const rawBrgy = data.barangay || templateBarangay || '—';
@@ -151,8 +154,9 @@ export const DynamicCertificateView: React.FC<DynamicCertificateViewProps> = ({
   };
   // A blank template prints as a fill-in form: missing values and unknown placeholders become
   // write-in lines instead of dashes or raw {{placeholder}} text.
-  const renderedBodyText = fillBlanks(replaceTemplatePlaceholders(template.bodyTemplate || '', fullContext), previewOnly);
-  const empty = previewOnly ? WRITE_IN : '—';
+  const writeIn = previewOnly || writeInBlanks;
+  const renderedBodyText = fillBlanks(replaceTemplatePlaceholders(template.bodyTemplate || '', fullContext), writeIn);
+  const empty = writeIn ? WRITE_IN : '—';
 
   // Split into paragraphs
   const bodyParagraphs = renderedBodyText
@@ -257,11 +261,6 @@ export const DynamicCertificateView: React.FC<DynamicCertificateViewProps> = ({
         padding: `${(template.pageMarginMm ?? 14) * (96 / 25.4)}px`,
       }}
     >
-      {previewOnly && (
-        <div className="relative z-20 mb-4 border-2 border-amber-700 bg-amber-50 px-3 py-2 text-center font-sans text-xs font-black uppercase tracking-wider text-amber-900 print:hidden" data-screen-only="true">
-          Template preview — not an issued certificate
-        </div>
-      )}
       {/* Background Watermark */}
       {template.watermark?.enabled && template.watermark.customUrl && (
         <div

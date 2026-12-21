@@ -483,12 +483,22 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
           selectedSwineInitial.date_of_birth ||
           selectedSwineInitial.dob
       );
+      const draft = buildCertificateDraftFromSwine(selectedSwineInitial);
+      // The preview (and Print Document) shows this farmer and swine even before the form is saved.
       setActiveCertData(prev => ({
         ...prev,
+        certificateNo: undefined,
+        templateId: undefined,
         farmerName: selectedSwineInitial.farmerName,
+        farmerAddress: String(draft.farmerAddress || ''),
         barangay: selectedSwineInitial.barangay || prev.barangay,
         numberOfHeads: 1,
         swineAge: calculatedAge.hasDob ? calculatedAge.display : prev.swineAge,
+        femaleCount: Number(draft.femaleCount) || 0,
+        maleCount: Number(draft.maleCount) || 0,
+        colorDescription: String(draft.colorDescription || ''),
+        priceDescription: String(draft.priceDescription || ''),
+        issueDate: new Date().toISOString().substring(0, 10),
       }));
       setLogoSettings(prev => ({
         ...prev,
@@ -498,7 +508,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
       // "Document" choice might be another report, so switch to the certificate view.
       setDocumentType('barangay_certification');
       setCertificateToEdit(null);
-      setCertificateDraftFromRecord(buildCertificateDraftFromSwine(selectedSwineInitial));
+      setCertificateDraftFromRecord(draft);
       setIsCreateCertModalOpen(true);
     }
   }, [selectedSwineInitial]);
@@ -616,8 +626,8 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
   };
 
   const handleTriggerPrint = () => {
-    if (!activeTemplate || !activeCertData.certificateNo || !activeCertData.farmerName) {
-      setExportNotice('Only a saved, issued certificate with a matching template can be printed.');
+    if (!activeTemplate) {
+      setExportNotice('Choose a certificate template first.');
       return;
     }
     triggerScopedPrint('certificate');
@@ -625,8 +635,8 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
 
   const handleExportPdf = async () => {
     const element = printableReportRef.current;
-    if (!element || !activeTemplate || !activeCertData.certificateNo || !activeCertData.farmerName) {
-      setExportNotice('Only a saved, issued certificate with a matching template can be downloaded.');
+    if (!element || !activeTemplate) {
+      setExportNotice('Choose a certificate template first.');
       return;
     }
     setIsExportingPdf(true);
@@ -1365,7 +1375,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
                 <button
                   type="button"
                   onClick={handleTriggerPrint}
-                  disabled={!activeTemplate || !activeCertData.certificateNo || !activeCertData.farmerName}
+                  disabled={!activeTemplate}
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-800"
                 >
                   <Printer className="w-4 h-4" />
@@ -1375,7 +1385,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
                 <button
                   type="button"
                   onClick={handleExportPdf}
-                  disabled={isExportingPdf || !activeTemplate || !activeCertData.certificateNo || !activeCertData.farmerName}
+                  disabled={isExportingPdf || !activeTemplate}
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-blue-700 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-800 disabled:opacity-50"
                 >
                   <FileText className="w-4 h-4" />
@@ -1383,9 +1393,9 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
                 </button>
               </div>
             </div>
-            {(!activeTemplate || !activeCertData.certificateNo || !activeCertData.farmerName) && (
-              <p className="no-print px-2 text-xs text-amber-800" role="status">
-                Preview only. Save and issue the certificate before printing or downloading it.
+            {activeTemplate && !activeCertData.certificateNo && (
+              <p className="no-print px-2 text-xs text-stone-600" role="status">
+                Ready to print. Empty details print as lines to write on. To record it in the issued archive with a control number, use Create / Issue Certificate.
               </p>
             )}
 
