@@ -9,6 +9,8 @@ import { DensityHeatLayer, HEAT_GRADIENT_CSS, type HeatPoint } from './densityHe
 import type { LiveFix } from '../../hooks/useLiveLocation';
 import { useApiSettings } from '../../services/apiSettings.ts';
 import { biosecurityApi } from '../../services/api';
+import { AutoPinControl } from './AutoPinControl';
+import { isAutoPinnedLocation } from '../../utils/autoPin';
 import type { BiosecurityIncident } from '../../types';
 import React, { Component, Suspense, lazy, useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import {
@@ -70,15 +72,16 @@ import { calculateSwineAge } from '../../utils/swineRegistryLogic';
 const GoogleGisMap = lazy(() => import('./GoogleGisMap').then(module => ({ default: module.GoogleGisMap })));
 
 // Custom 3D Swine Marker Icon with 🐖
-const createSwineMarkerIcon = (isReadyToSell: boolean, tagId: string = '') => {
+const createSwineMarkerIcon = (isReadyToSell: boolean, tagId: string = '', approximate = false) => {
   const bg = isReadyToSell ? '#f59e0b' : '#dc2626';
+  const ring = approximate ? 'border: 2px dashed white; opacity: 0.75;' : 'border: 2px solid white;';
   const iconHtml = `
     <div style="position: relative; cursor: pointer; display: flex; flex-direction: column; align-items: center;" class="swine-map-marker">
-      <div style="background-color: ${bg}; color: white; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 2px solid white; box-shadow: 0 3px 6px rgba(0,0,0,0.4); font-size: 14px;">
+      <div style="background-color: ${bg}; color: white; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; ${ring} box-shadow: 0 3px 6px rgba(0,0,0,0.4); font-size: 14px;"${approximate ? ' title="Approximate location"' : ''}>
         🐖
       </div>
       <div style="background: rgba(24, 24, 27, 0.9); color: white; font-weight: 700; font-size: 10px; padding: 1px 4px; border-radius: 4px; border: 1px solid #3f3f46; white-space: nowrap; margin-top: 2px;">
-        ${escapeHtml(tagId)}
+        ${approximate ? '≈ ' : ''}${escapeHtml(tagId)}
       </div>
     </div>
   `;
@@ -822,9 +825,10 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
 
     swineWithGps.forEach(swine => {
       const isReady = swine.readyToSell || swine.status === 'ready_to_sell';
+      const approximate = isAutoPinnedLocation(swine as any);
       const existingMarker = swineMarkersRef.current.get(swine.id);
       const marker = existingMarker || L.marker([swine.latitude, swine.longitude], {
-        icon: createSwineMarkerIcon(isReady, swine.pigIdTag || swine.earTagNo || ''),
+        icon: createSwineMarkerIcon(isReady, swine.pigIdTag || swine.earTagNo || '', approximate),
         zIndexOffset: 2000,
       });
       if (existingMarker) {
@@ -832,12 +836,12 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
         if (previous.lat !== swine.latitude || previous.lng !== swine.longitude) {
           marker.setLatLng([swine.latitude, swine.longitude]);
         }
-        const iconKey = `${isReady}:${swine.pigIdTag || swine.earTagNo || ''}`;
+        const iconKey = `${isReady}:${approximate}:${swine.pigIdTag || swine.earTagNo || ''}`;
         if ((marker as L.Marker & {registryIconKey?: string}).registryIconKey !== iconKey) {
-          marker.setIcon(createSwineMarkerIcon(isReady, swine.pigIdTag || swine.earTagNo || ''));
+          marker.setIcon(createSwineMarkerIcon(isReady, swine.pigIdTag || swine.earTagNo || '', approximate));
         }
       }
-      (marker as L.Marker & {registryIconKey?: string}).registryIconKey = `${isReady}:${swine.pigIdTag || swine.earTagNo || ''}`;
+      (marker as L.Marker & {registryIconKey?: string}).registryIconKey = `${isReady}:${approximate}:${swine.pigIdTag || swine.earTagNo || ''}`;
       swineMarkersRef.current.set(swine.id, marker);
 
       // Swine Info Popup
@@ -859,6 +863,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
           <div style="font-size: 11px; line-height: 1.6; margin-bottom: 10px;">
             <div><span style="color: #71717a;">Farmer:</span> <strong>${escapeHtml(swine.farmerName)}</strong></div>
             <div><span style="color: #71717a;">Barangay:</span> <strong>${escapeHtml(swine.barangay)}</strong></div>
+            ${approximate ? `<div style="background:#fef3c7;color:#92400e;padding:3px 6px;border-radius:6px;margin:3px 0;font-weight:600;">≈ Approximate location: auto-placed inside ${escapeHtml(swine.barangay)}. Record the farm's real GPS to replace it.</div>` : ''}
             <div><span style="color: #71717a;">Swine Type:</span> <strong>${escapeHtml(swine.swineType)}</strong></div>
             <div><span style="color: #71717a;">Registered:</span> <strong>${escapeHtml(swine.registeredAt || 'Not recorded')}</strong></div>
             <div><span style="color: #71717a;">Ready to sell:</span> <strong>${isReady ? 'Yes' : 'No'}</strong></div>
@@ -1658,10 +1663,14 @@ export const GisMap: React.FC<GisMapProps> = props => {
   };
   const authorized = filterSwineByAuthorization(props.swineList, props.currentRole || props.currentUser?.role, props.currentUser?.assignedBarangay);
   const missing = authorized.filter(s => !s.isArchived && !hasValidGisLocation(s)).length;
+  const approximate = authorized.filter(s => !s.isArchived && hasValidGisLocation(s) && isAutoPinnedLocation(s as any)).length;
+  const role = props.currentRole || props.currentUser?.role;
+  const canAutoPin = !props.isLocationPicker && (role === 'admin' || role === 'super_admin');
   return <div className="relative h-full min-h-[500px] w-full">
     {!props.isLocationPicker && <div role="status" className="pointer-events-none absolute bottom-2 left-2 right-2 z-40 truncate rounded-lg bg-stone-950/90 px-2 py-1 text-[11px] text-white sm:right-auto sm:max-w-[70%] sm:text-xs">
-      {props.syncStatus || 'RECORD SNAPSHOT'} · {missing} records without valid GPS
+      {props.syncStatus || 'RECORD SNAPSHOT'} · {missing} records without valid GPS{approximate ? ` · ${approximate} approximate pins (≈)` : ''}
     </div>}
+    {canAutoPin && <AutoPinControl missing={missing} />}
     {engine === 'google' ? (
       <GoogleMapErrorBoundary onFallback={() => setEngine('leaflet')}>
         <Suspense fallback={<div role="status" className="flex h-full min-h-[500px] items-center justify-center text-sm text-stone-500">Loading Google Maps…</div>}>
