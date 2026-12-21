@@ -14,7 +14,7 @@ const template = {
   documentType: 'Barangay Certification', documentTitle: 'BARANGAY CERTIFICATION', pageSize: 'A4', orientation: 'portrait',
   header: { countryText: 'Republic of the Philippines', provinceText: 'PROVINCE OF SOUTHERN LEYTE', municipalityText: 'Municipality of Hinunangan', borderStyle: 'single' },
   logos: [], watermark: { enabled: false, type: 'municipality', opacity: 0.12, position: 'center', size: 'large' },
-  bodyTemplate: 'This is to certify that {farmerName} of Barangay {barangay}.', signatories: [],
+  bodyTemplate: 'This is to certify that {{farmer_name}} of Barangay {{barangay}}, residing at {{farmer_address}}, Comm. Tax Cert. {{ctc_number}}.', signatories: [],
   receipt: { showReceiptBox: false, formatStyle: 'standard' }, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
 };
 
@@ -38,6 +38,18 @@ test('Generate Certificate opens the issuing form filled from that farmer and sw
   await expect(page.getByRole('checkbox', { name: /HIN-2026-0202/ })).not.toBeChecked();
   await expect(page.getByRole('checkbox', { name: /HIN-2026-0101/ })).toHaveCount(0);
   await page.screenshot({ path: 'test-results/certificate-from-record.png' });
+
+  // Closing the form without issuing still leaves a printable certificate with this farmer's details.
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  const printButton = page.getByRole('button', { name: 'Print Document' });
+  await expect(printButton).toBeEnabled();
+  const certificate = page.locator('[data-print-document="certificate"]');
+  await expect(certificate).toContainText('This is to certify that Farmer Bravo of Barangay Ambacon, residing at Purok 2, Ambacon, Comm. Tax Cert. ________________.');
+  await expect(certificate).not.toContainText(/not an issued certificate|\{\{/i);
+  await page.evaluate(() => { (window as any).printed = 0; window.print = () => { (window as any).printed++; }; });
+  await printButton.click();
+  await expect.poll(() => page.evaluate(() => (window as any).printed)).toBe(1);
+  await expect(page.getByRole('button', { name: 'Download PDF' })).toBeEnabled();
 });
 
 // 1x1 PNG

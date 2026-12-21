@@ -59,12 +59,11 @@ test('printing a template prints a clean fill-in form', async ({ page }, info) =
   test.skip(info.project.name === 'mobile', 'Same component; covered on desktop.');
   await mountEditor(page);
   const preview = page.locator('[data-print-document="certificate-template-preview"]');
-  await expect(preview.getByText(/Template preview/i)).toBeVisible();
+  await expect(preview).toBeVisible();
+  await expect(preview).not.toContainText(/not an issued certificate/i);
   await expect(preview).not.toContainText('{{');
   await expect(preview).toContainText('a resident of ________________, Barangay Canipaan');
-  await page.emulateMedia({ media: 'print' });
-  await expect(preview.getByText(/Template preview/i)).toBeHidden();
-  await page.emulateMedia({ media: 'screen' });
+
 });
 
 test('a template can be reused for all barangays or chosen barangays', async ({ page }, info) => {

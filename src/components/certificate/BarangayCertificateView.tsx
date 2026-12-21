@@ -25,6 +25,7 @@ export interface CertificateData {
   templateStyle: CertificateTemplateStyle;
   barangay: string;
   farmerName: string;
+  farmerAddress?: string;
   associationName?: string;
   farmerAgeCivilStatus?: string;
   buyerName: string;
@@ -83,6 +84,7 @@ export const BarangayCertificateView: React.FC<BarangayCertificateViewProps> = (
       certificateNo: data.certificateNo,
       resident_name: data.farmerName,
       farmer_name: data.farmerName,
+      farmer_address: data.farmerAddress,
       barangay: data.barangay,
       association_name: data.associationName,
       farmer_age_civil_status: data.farmerAgeCivilStatus,
@@ -106,6 +108,7 @@ export const BarangayCertificateView: React.FC<BarangayCertificateViewProps> = (
         data={context}
         containerRef={containerRef}
         isPrintMode={isPrintMode}
+        writeInBlanks={!data.certificateNo}
       />
     );
   }
