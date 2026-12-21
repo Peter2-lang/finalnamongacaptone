@@ -64,31 +64,146 @@ test('Generate Certificate opens the issuing form filled from that farmer and sw
   await page.keyboard.press('Escape');
 });
 
-test('issuing uses the previewed template when the barangay has no template of its own', async ({ page }, info) => {
+const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const barangayTemplate = (name: string, captain: string, format: string) => ({
+  ...template, id: `tpl-${name.toLowerCase()}`, name: `Barangay ${name} ${format}`, barangay: name,
+  header: { ...template.header, barangayText: `BARANGAY ${name.toUpperCase()}` },
+  logos: [{ id: `logo-${name}`, type: 'barangay', position: 'left', barangayName: name, customUrl: `${PIXEL}#${name}`, widthPx: 70, heightPx: 70, order: 1, visible: true }],
+  signatories: [{ id: `sig-${name}`, name: captain, position: 'Punong Barangay', order: 1 }],
+  bodyTemplate: `Resident of Barangay {{barangay}}. DONE at Barangay ${name}, Hinunangan.`,
+});
+
+test('the barangay filter decides which barangay every certificate is for', async ({ page }, info) => {
   test.skip(info.project.name === 'mobile', 'Same flow; covered on desktop.');
-  await fixture(page, 'admin', { records, barangays: [{ id: 'b-1', name: 'Ambacon' }, { id: 'b-2', name: 'Canipaan' }, { id: 'b-3', name: 'Nava' }] });
-  const nava = { ...template, id: 'tpl-nava', name: 'Nava Certification', barangay: 'Nava' };
-  const canipaan = { ...template, id: 'tpl-canipaan', name: 'Canipaan Certification', barangay: 'Canipaan' };
+  await fixture(page, 'admin', { records, barangays: [{ id: 'b-1', name: 'Ambacon' }, { id: 'b-2', name: 'Canipaan' }, { id: 'b-3', name: 'Manalog' }] });
   await page.route('**/api/module-data/certificate_templates', route =>
-    route.request().method() === 'GET' ? route.fulfill({ json: { success: true, data: [nava, canipaan] } }) : route.fallback(),
+    route.request().method() === 'GET' ? route.fulfill({ json: { success: true, data: [
+      barangayTemplate('Canipaan', 'HON. SISICAN', 'Pig Sale'), barangayTemplate('Manalog', 'HON. MARIANO', 'Hog Transport'),
+    ] } }) : route.fallback(),
   );
   await page.goto('/certificate');
-  await page.getByTitle('Nava Certification').selectOption('tpl-canipaan');
+  const certificate = page.locator('[data-print-document="certificate"]');
+  const filter = page.getByRole('combobox', { name: 'Filter templates by barangay' });
+  await expect(certificate).toContainText('BARANGAY CANIPAAN');
+
+  // A barangay with its own template: that template, its seal and its officials.
+  await filter.selectOption('Manalog');
+  await expect(certificate).toContainText('BARANGAY MANALOG');
+  await expect(certificate).toContainText('HON. MARIANO');
+  // The other format is available to Manalog too, with Manalog's seal and official.
+  await page.getByTitle('Barangay Manalog Hog Transport').selectOption('tpl-canipaan');
+  await expect(certificate).toContainText('Resident of Barangay Manalog. DONE at Barangay Manalog, Hinunangan.');
+  await expect(certificate).toContainText('HON. MARIANO');
+  await expect(certificate.locator('img').first()).toHaveAttribute('src', /#Manalog$/);
+  await expect(certificate).not.toContainText(/canipaan|sisican/i);
+
+  // A barangay without a template: same format under its own name, unknown details left blank.
+  await filter.selectOption('Ambacon');
+  await expect(certificate).toContainText('BARANGAY AMBACON');
+  await expect(certificate).toContainText('DONE at Barangay Ambacon, Hinunangan.');
+  await expect(certificate).not.toContainText(/canipaan|sisican|manalog|mariano/i);
+  await expect(page.getByText('Not saved yet for Barangay Ambacon: barangay logo, Punong Barangay.')).toBeVisible();
+  await page.screenshot({ path: 'test-results/certificate-barangay-filter.png' });
+
+  // Issuing starts from the previewed barangay and format, and is never blocked by "no templates".
   await page.getByRole('button', { name: 'Issue Official Certificate' }).click();
   await expect(page.getByRole('button', { name: /Save & Issue Certificate/ })).toBeVisible();
-  await expect(page.getByText('No certificate templates are available.')).toHaveCount(0);
-  const notice = page.getByText(/This template was made for Barangay Canipaan/);
-  await expect(notice).toHaveCount(0);
+  const origin = page.getByRole('combobox', { name: 'Barangay of Origin' });
+  await expect(origin).toHaveValue('Ambacon');
+  await origin.selectOption('Manalog');
+  await page.getByRole('button', { name: 'Preview Document' }).click();
+  const issuing = page.locator('[data-print-document="certificate"]').last();
+  await expect(issuing).toContainText('BARANGAY MANALOG');
+  await expect(issuing).toContainText('HON. MARIANO');
+  await expect(issuing).not.toContainText(/ambacon|canipaan/i);
+});
 
-  // A barangay without its own template keeps the form open and says whose template it is.
-  await page.getByRole('combobox', { name: 'Barangay of Origin' }).selectOption('Ambacon');
-  await expect(page.getByRole('button', { name: /Save & Issue Certificate/ })).toBeVisible();
-  await expect(notice).toBeVisible();
-  await page.screenshot({ path: 'test-results/certificate-template-fallback.png' });
+test('without a filter each template shows its own barangay, also after deleting the selected one', async ({ page }, info) => {
+  test.skip(info.project.name === 'mobile', 'Same flow; covered on desktop.');
+  await fixture(page, 'admin', { records, barangays: [{ id: 'b-1', name: 'Ambacon' }] });
+  await page.route('**/api/module-data/certificate_templates', route =>
+    route.request().method() === 'GET' ? route.fulfill({ json: { success: true, data: [
+      barangayTemplate('Canipaan', 'HON. SISICAN', 'Pig Sale'), barangayTemplate('Manalog', 'HON. MARIANO', 'Hog Transport'),
+    ] } }) : route.fallback(),
+  );
+  await page.route('**/api/certificate-templates/*', route => route.fulfill({ json: { success: true } }));
+  await page.goto('/certificate');
+  const certificate = page.locator('[data-print-document="certificate"]');
+  await page.getByTitle('Barangay Canipaan Pig Sale').selectOption('tpl-manalog');
+  await expect(certificate).toContainText('BARANGAY MANALOG');
+  await page.getByText('Template actions').click();
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Delete this template' }).click();
+  await expect(certificate).toContainText('BARANGAY CANIPAAN');
+  await expect(certificate).toContainText('HON. SISICAN');
+});
 
-  // A barangay with its own template switches to it.
-  await page.getByRole('combobox', { name: 'Barangay of Origin' }).selectOption('Nava');
-  await expect(page.getByText(/This template was made for/)).toHaveCount(0);
+const serveTemplates = async (page: import('@playwright/test').Page, list: any[]) => {
+  const saved: any[] = [];
+  await page.route('**/api/module-data/certificate_templates', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { success: true, data: [...saved, ...list.filter(item => !saved.some(copy => copy.id === item.id))] } });
+    const data = route.request().postDataJSON().data;
+    saved.unshift(data);
+    return route.fulfill({ json: { success: true, data } });
+  });
+  // Storage is not available here, so an uploaded logo is kept inside the template.
+  await page.route('**/api/storage/upload-url', route => route.fulfill({ status: 503, json: { success: false, error: 'Unable to prepare a Storage upload.' } }));
+  return saved;
+};
+const uploadSealAndSave = async (page: import('@playwright/test').Page) => {
+  const editor = page.getByRole('dialog', { name: 'Edit certificate template' });
+  await expect(editor.getByText('BARANGAY AMBACON').first()).toBeVisible();
+  await editor.locator('input[type="file"][accept="image/*"]').first().setInputFiles({ name: 'seal.png', mimeType: 'image/png', buffer: PNG });
+  await expect(editor.getByText('Custom Image Attached').first()).toBeVisible();
+  await editor.getByRole('button', { name: 'Save Template' }).first().click();
+  await expect(editor).toHaveCount(0);
+};
+
+test('a focal person sees only their barangay and can edit its certificate and logo', async ({ page }, info) => {
+  test.skip(info.project.name === 'mobile', 'Same flow; covered on desktop.');
+  await fixture(page, 'focal', { records, barangays: [{ id: 'b-1', name: 'Ambacon' }] });
+  // As the server sends it to a focal person: Canipaan's format shown for Ambacon.
+  const received = { ...barangayTemplate('Ambacon', '', 'Pig Sale'), id: 'tpl-canipaan', basedOnTemplateId: 'tpl-canipaan' };
+  received.logos = received.logos.map(logo => ({ ...logo, customUrl: '' }));
+  const saved = await serveTemplates(page, [received]);
+  await page.goto('/certificate');
+  const filter = page.getByRole('combobox', { name: 'Filter templates by barangay' });
+  await expect(filter).toHaveValue('Ambacon');
+  await expect(filter).toBeDisabled();
+  const certificate = page.locator('[data-print-document="certificate"]');
+  await expect(certificate).toContainText('DONE at Barangay Ambacon, Hinunangan.');
+  await page.screenshot({ path: 'test-results/certificate-focal.png' });
+
+  await page.getByRole('button', { name: 'Edit Layout / Logos' }).click();
+  await uploadSealAndSave(page);
+  expect(saved).toHaveLength(1);
+  expect(saved[0]).toMatchObject({ barangay: 'Ambacon', basedOnTemplateId: 'tpl-canipaan' });
+  expect(saved[0].id).not.toBe('tpl-canipaan');
+  expect(saved[0].logos[0]).toMatchObject({ type: 'barangay' });
+  await expect(certificate.locator('img').first()).toHaveAttribute('src', /^data:image\/png/);
+
+  // Editing again changes that same copy.
+  await page.getByRole('button', { name: 'Edit Layout / Logos' }).click();
+  await uploadSealAndSave(page);
+  expect(saved[0].id).toBe(saved[1].id);
+});
+
+test('an administrator editing a filtered preview saves a copy for that barangay, not the original', async ({ page }, info) => {
+  test.skip(info.project.name === 'mobile', 'Same flow; covered on desktop.');
+  await fixture(page, 'admin', { records, barangays: [{ id: 'b-1', name: 'Ambacon' }] });
+  const saved = await serveTemplates(page, [barangayTemplate('Canipaan', 'HON. SISICAN', 'Pig Sale')]);
+  await page.goto('/certificate');
+  await page.getByRole('combobox', { name: 'Filter templates by barangay' }).selectOption('Ambacon');
+  await page.getByRole('button', { name: 'Edit Layout / Logos' }).click();
+  await uploadSealAndSave(page);
+  expect(saved[0]).toMatchObject({ barangay: 'Ambacon', basedOnTemplateId: 'tpl-canipaan' });
+  expect(saved[0].id).not.toBe('tpl-canipaan');
+  const certificate = page.locator('[data-print-document="certificate"]');
+  await expect(certificate).toContainText('BARANGAY AMBACON');
+  // Canipaan's certificate is unchanged.
+  await page.getByRole('combobox', { name: 'Filter templates by barangay' }).selectOption('Canipaan');
+  await expect(certificate).toContainText('HON. SISICAN');
+  await expect(certificate.locator('img').first()).toHaveAttribute('src', /#Canipaan$/);
 });
 
 test('an administrator can delete a certificate template', async ({ page }, info) => {

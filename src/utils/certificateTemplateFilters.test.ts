@@ -99,9 +99,14 @@ const focalTemplates = filterCertificateTemplatesForUser([...templates, imported
   assignedBarangay: 'Ambacon',
 });
 assert.deepEqual(
-  focalTemplates.map(template => template.id),
-  ['ambacon', 'global', 'legacy'],
-  'focal users receive active shared, assigned, and legacy templates but not another barangay or an imported draft',
+  focalTemplates.map(template => [template.id, template.barangay]),
+  [['ambacon', 'Ambacon'], ['global', 'All'], ['tuburan', 'Ambacon'], ['legacy', '']],
+  'focal users receive every approved template as their own barangay certificate, but no draft',
+);
+assert.deepEqual(
+  filterCertificateTemplatesForUser(templates, { isAdmin: false, barangayId: '', assignedBarangay: '' }).map(template => template.id),
+  ['global', 'legacy'],
+  'an account without a barangay gets only shared templates',
 );
 
 const nameScopedFocalTemplates = filterCertificateTemplatesForUser([ambacon, tuburan], {
@@ -110,8 +115,8 @@ const nameScopedFocalTemplates = filterCertificateTemplatesForUser([ambacon, tub
   assignedBarangay: 'Ambacon',
 });
 assert.deepEqual(
-  nameScopedFocalTemplates.map(template => template.id),
-  ['ambacon'],
+  nameScopedFocalTemplates.map(template => [template.id, template.barangay]),
+  [['ambacon', 'Ambacon'], ['tuburan', 'Ambacon']],
   'assigned barangay name scopes templates when the profile and database use different barangay ID formats',
 );
 
@@ -130,6 +135,7 @@ assert.equal(isTemplateForBarangay(globalTemplate, 'Nava'), true, 'shared templa
 assert.equal(isTemplateForBarangay(tuburan, ' tuburan '), true, 'barangay names ignore case and spaces');
 assert.equal(isTemplateForBarangay(tuburan, 'Nava'), false, 'a barangay template does not suit another barangay');
 assert.equal(pickCertificateTemplate([ambacon, tuburan], 'Tuburan')?.id, 'tuburan', 'the barangay template is chosen');
+assert.equal(pickCertificateTemplate([globalTemplate, ambacon], 'Ambacon')?.id, 'ambacon', 'its own template comes before a shared one');
 assert.equal(pickCertificateTemplate([ambacon, globalTemplate], 'Ambacon', 'global')?.id, 'global', 'a suitable current choice is kept');
 assert.equal(pickCertificateTemplate([ambacon, tuburan], 'Ambacon', 'tuburan')?.id, 'ambacon', 'an unsuitable choice gives way to the barangay template');
 assert.equal(pickCertificateTemplate([ambacon, tuburan], 'Nava', 'tuburan')?.id, 'tuburan', 'without a barangay template the current choice is used');

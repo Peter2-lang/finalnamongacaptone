@@ -191,13 +191,47 @@ assert.equal(
 
 const focalTemplate = { ...fullTemplate, id: 'focal-template', barangay: 'Ambacon' };
 await assert.rejects(
-  saveCertificateTemplate(focalTemplate, {
-    role: 'focal',
-    assignedBarangay: 'Ambacon',
-    isAdmin: false,
-  }),
-  /Only administrators can manage certificate templates/,
-  'focal users cannot create or edit templates',
+  saveCertificateTemplate(focalTemplate, { role: 'agent', assignedBarangay: 'Ambacon', isAdmin: false }),
+  /Only administrators and assigned focal persons/,
+  'other roles cannot create or edit templates',
+);
+await assert.rejects(
+  saveCertificateTemplate(focalTemplate, { role: 'focal', assignedBarangay: '', isAdmin: false }),
+  /Only administrators and assigned focal persons/,
+  'a focal account without a barangay cannot save templates',
+);
+const focalScope = { role: 'focal', assignedBarangay: 'Ambacon', isAdmin: false };
+const ownLogo = { id: 'l', type: 'barangay' as const, position: 'left' as const, widthPx: 70, heightPx: 70, order: 1, visible: true };
+const focalSaved = await saveCertificateTemplate({
+  ...focalTemplate,
+  sourceDocument: { fileName: 'x.pdf', mimeType: 'application/pdf', storagePath: 'shared/certificate-imports/1-x.pdf', fileSize: 1, uploadedAt: now },
+  logos: [{ ...ownLogo, storagePath: 'barangays/ambacon/certificate-assets/1-seal.png' }],
+}, focalScope);
+assert.equal(focalSaved.logos[0].storagePath, 'barangays/ambacon/certificate-assets/1-seal.png', 'a focal person saves their own barangay logo');
+assert.equal(focalSaved.sourceDocument, undefined, 'a focal person cannot attach an import source');
+assert.equal((await saveCertificateTemplate({ ...focalTemplate, name: 'Edited by focal' }, focalScope)).name, 'Edited by focal');
+const forbidden = (error: unknown) => (error as { code?: string }).code === '403' && /^Focal Persons can only/.test((error as Error).message);
+for (const barangay of ['Tuburan', 'All', '']) {
+  await assert.rejects(saveCertificateTemplate({ ...focalTemplate, id: 'x', barangay }, focalScope), forbidden, `not for "${barangay}"`);
+}
+await assert.rejects(
+  saveCertificateTemplate({ ...focalTemplate, logos: [{ ...ownLogo, storagePath: 'barangays/tuburan/certificate-assets/1-seal.png' }] }, focalScope),
+  forbidden, 'not with another barangay image',
+);
+const beforeTakeover = rows;
+for (const owner of [{ barangay_id: 'barangay-tuburan', template_data: { barangay: 'Tuburan' } }, { barangay_id: null, template_data: { barangay: 'All' } }]) {
+  rows = [{ ...legacyRow, code: 'others', updated_at: now, ...owner } as unknown as typeof legacyRow];
+  await assert.rejects(
+    saveCertificateTemplate({ ...focalTemplate, id: 'others' }, focalScope),
+    forbidden, 'a focal person cannot take over a shared or another barangay template by relabelling it',
+  );
+}
+rows = beforeTakeover.map(row => row.code === 'focal-template'
+  ? { ...row, is_active: false, template_data: { ...(row.template_data as object), reviewStatus: 'draft', isActive: false } } as unknown as typeof legacyRow
+  : row);
+assert.equal(
+  (await saveCertificateTemplate({ ...focalTemplate, reviewStatus: 'approved', isActive: true }, focalScope)).isActive,
+  false, 'a focal person cannot approve a draft',
 );
 rows = [];
 assert.deepEqual(await getCertificateTemplates(), [], 'returns a genuine empty list when the query succeeds with no rows');

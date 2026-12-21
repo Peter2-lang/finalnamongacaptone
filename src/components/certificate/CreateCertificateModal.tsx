@@ -26,7 +26,8 @@ import { Barangay, SwineRecord, UserAccount, IssuedCertificate, CertificateTempl
 import { DynamicCertificateView } from './DynamicCertificateView';
 import { certificatesApi, moduleDataApi } from '../../services/api';
 import { replaceTemplatePlaceholders } from '../../utils/templateReplacer';
-import { isTemplateForBarangay, pickCertificateTemplate } from '../../utils/certificateTemplateFilters';
+import { isCertificateTemplateIssuable, pickCertificateTemplate } from '../../utils/certificateTemplateFilters';
+import { adaptTemplatesToBarangay, adaptTemplateToBarangay, missingBarangayDetails } from '../../utils/certificateTemplateReuse';
 import { calculateSwineAge } from '../../utils/swineRegistryLogic';
 import { InfoHint } from '../common/InfoHint';
 
@@ -40,7 +41,7 @@ interface CreateCertificateModalProps {
   canCreateTemplate: boolean;
   onCreateTemplate: () => void;
   latestSavedTemplate?: CertificateTemplate | null;
-  /** Template shown in the preview behind this form; used first when it suits the barangay. */
+  /** Template shown in the preview behind this form; the form starts with it. */
   previewTemplateId?: string;
   initialData?: any;
 }
@@ -103,14 +104,20 @@ export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
 
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>(initialData?.templateId || '');
 
+  // Every template serves every barangay, shown with the barangay's own name, seal and officials.
+  const barangayTemplates = useMemo(
+    () => adaptTemplatesToBarangay(allTemplates.filter(isCertificateTemplateIssuable), selectedBarangay),
+    [allTemplates, selectedBarangay],
+  );
   const activeTemplate = useMemo(() => {
-    return (
+    const saved = (
       allTemplates.find(template => template.id === selectedTemplateId) ||
       (initialData?.templateSnapshot?.id === selectedTemplateId
         ? (initialData.templateSnapshot as CertificateTemplate)
         : null)
     );
-  }, [allTemplates, selectedTemplateId, initialData?.templateSnapshot]);
+    return saved && adaptTemplateToBarangay(saved, selectedBarangay, allTemplates);
+  }, [allTemplates, selectedTemplateId, selectedBarangay, initialData?.templateSnapshot]);
 
   useEffect(() => {
     if (!latestSavedTemplate) return;
@@ -235,7 +242,8 @@ export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
             barangays[0]?.name ||
             ''
           );
-          setSelectedTemplateId(pickCertificateTemplate(templates, selectedScope, previewTemplateId)?.id || '');
+          const previewed = templates.find(template => template.id === previewTemplateId && isCertificateTemplateIssuable(template));
+          setSelectedTemplateId((previewed || pickCertificateTemplate(templates, selectedScope))?.id || '');
         }
       })
       .catch(error => {
@@ -260,7 +268,10 @@ export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
   useEffect(() => {
     if (!isOpen || !initialData) return;
     if (initialData.barangay || initialData.farmerBarangay) {
-      setSelectedBarangay(initialData.barangay || initialData.farmerBarangay);
+      const draftBarangay = initialData.barangay || initialData.farmerBarangay;
+      setSelectedBarangay(draftBarangay);
+      // Opened for a barangay without a farmer: do not keep one from another barangay.
+      if (!initialData.farmerName && isFarmerFromAnotherBarangay(draftBarangay)) clearFarmer();
     }
     if (initialData.templateId) setSelectedTemplateId(initialData.templateId);
     if (initialData.farmerName) setFarmerName(initialData.farmerName);
@@ -309,25 +320,40 @@ export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
   }, [barangays, selectedBarangay]);
 
   // When barangay changes, switch to its template; without one, keep the current template.
-  useEffect(() => {
-    if (initialData?.templateId) return;
-    setSelectedTemplateId(current => pickCertificateTemplate(allTemplates, selectedBarangay, current)?.id || '');
-  }, [allTemplates, selectedBarangay, initialData?.templateId]);
+  const changeBarangay = (barangay: string) => {
+    if (barangay === selectedBarangay) return;
+    setSelectedBarangay(barangay);
+    if (!initialData?.templateId) {
+      setSelectedTemplateId(current => pickCertificateTemplate(allTemplates, barangay, current)?.id || current);
+    }
+  };
+
+  const clearFarmer = () => {
+    setFarmerName('');
+    setSelectedFarmerId('');
+    setFarmerAddress('');
+    setSelectedSwineIds([]);
+    setFemaleCount(0);
+    setMaleCount(0);
+    setSwineAge('');
+  };
+  const isFarmerFromAnotherBarangay = (barangay: string) => {
+    const swine = swineList.find(record => selectedSwineIds.includes(record.id));
+    return Boolean(swine) && swine!.barangay.trim().toLowerCase() !== barangay.trim().toLowerCase();
+  };
 
   // When farmer is selected from swine list
   const handleFarmerSelect = (farmerKey: string) => {
     const selectedFarmer = swineList.find(s => getFarmerKey(s) === farmerKey);
     if (!selectedFarmer) {
-      setFarmerName('');
-      setSelectedFarmerId('');
-      setSelectedSwineIds([]);
+      clearFarmer();
       return;
     }
     setFarmerName(selectedFarmer.farmerName);
     setSelectedFarmerId(selectedFarmer.farmerId || '');
     const farmerRecords = swineList.filter(s => getFarmerKey(s) === farmerKey);
     if (farmerRecords.length > 0) {
-      setSelectedBarangay(farmerRecords[0].barangay || selectedBarangay);
+      changeBarangay(farmerRecords[0].barangay || selectedBarangay);
       setFarmerAddress(farmerRecords[0].farmerAddress || '');
       setSelectedSwineIds(farmerRecords.map(record => record.id));
       const females = farmerRecords.filter(s => s.gender === 'female').length;
@@ -391,6 +417,8 @@ export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
       </div>
     );
   }
+
+  const blankBarangayDetails = missingBarangayDetails(activeTemplate);
 
   // Active compiled data context for preview and placeholder replacement
   const activeDataContext: Record<string, string | number> = {
@@ -605,9 +633,9 @@ export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
     <div className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 animate-in fade-in duration-150">
       <div className="bg-white max-w-5xl w-full rounded-2xl shadow-2xl border border-stone-200 flex flex-col max-h-[95vh] overflow-hidden">
         {saveError && <div role="alert" className="border-b border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{<LocalizedFeedback value={saveError} />}</div>}
-        {!isEditMode && !isTemplateForBarangay(activeTemplate, selectedBarangay) && (
+        {blankBarangayDetails.length > 0 && (
           <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
-            This template was made for Barangay {activeTemplate.barangay}, not Barangay {selectedBarangay}. Check the barangay name, logos and signatories in the preview before issuing.
+            Not saved yet for Barangay {selectedBarangay}: {blankBarangayDetails.join(', ')}. These print blank on the certificate.
           </div>
         )}
         {isLoadingTemplates && <div role="status" className="px-4 py-2 text-xs text-stone-600">Loading templates from database...</div>}
@@ -680,7 +708,7 @@ export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
                     </label>
                   </div>
                   <span className="text-[11px] text-slate-500 font-semibold">
-                    {allTemplates.length} templates available
+                    {barangayTemplates.length} templates available
                   </span>
                 </div>
                 {canCreateTemplate && (
@@ -696,7 +724,7 @@ export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
                 )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {allTemplates.filter(tpl => tpl.isActive !== false && tpl.reviewStatus !== 'draft').map(tpl => {
+                  {barangayTemplates.map(tpl => {
                     const isSelected = activeTemplate.id === tpl.id;
                     return (
                       <button
@@ -766,7 +794,10 @@ export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
                     </label>
                     <select
                       value={selectedBarangay}
-                      onChange={e => setSelectedBarangay(e.target.value)}
+                      onChange={e => {
+                        if (isFarmerFromAnotherBarangay(e.target.value)) clearFarmer();
+                        changeBarangay(e.target.value);
+                      }}
                       className="w-full bg-slate-50 border border-stone-300 rounded-xl p-2.5 text-xs font-bold text-slate-900 focus:ring-2 focus:ring-blue-500"
                     >
                       {barangays.map(b => (

@@ -37,7 +37,7 @@ import {
   getNextAuthoritativePigIdTag,
 } from '../db/swine.ts';
 import { archiveCertificateByControlNumber, getAllCertificates, getCertificateByIdOrControlNumber, upsertCertificate, insertCertificateWithAssignedNumber } from '../db/certificates.ts';
-import { archiveCertificateTemplate, getCertificateTemplates, saveCertificateTemplate } from '../db/certificateTemplates.ts';
+import { archiveCertificateTemplate, barangayAssetFolder, getCertificateTemplates, saveCertificateTemplate } from '../db/certificateTemplates.ts';
 import { filterCertificateTemplatesForUser, isCertificateTemplateIssuable } from '../utils/certificateTemplateFilters.ts';
 import { formatCertificateTemplateDatabaseError } from '../utils/certificateTemplateDatabaseError.ts';
 import { getAllUsers, getUserByAuthUserId, getUserByUsernameOrEmail, insertUserProfile, upsertUser, deleteUserByUid } from '../db/users.ts';
@@ -588,7 +588,7 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
       }
       if (!user.isAdmin && path.startsWith('barangays/')) {
         const folderBarangay = path.split('/')[1];
-        if (folderBarangay.toLocaleLowerCase() !== user.assignedBarangay.trim().toLocaleLowerCase()) {
+        if (folderBarangay !== barangayAssetFolder(user.assignedBarangay)) {
           throw new Error('The certificate image is outside your assigned barangay scope.');
         }
       }
@@ -1348,7 +1348,7 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
     }
     if (!sharedModuleDataKeys.has(req.params.key) ||
       (req.params.key === 'certificate_templates'
-        ? !user.isAdmin
+        ? !user.isAdmin && !(user.isFocal && user.assignedBarangay.trim())
         : adminOnlyModuleDataKeys.has(req.params.key) ? !user.isAdmin : !user.isAuthenticated)) {
       return res.status(403).json({ success: false, error: 'You do not have permission to update this resource.' });
     }
@@ -1373,6 +1373,8 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
       }
     }
     try {
+      // Only administrators attach import sources; a focal person's save keeps the stored one.
+      if (req.params.key === 'certificate_templates' && !user.isAdmin) delete req.body.data.sourceDocument;
       if (req.params.key === 'certificate_templates' && req.body.data.sourceDocument) {
         const source = req.body.data.sourceDocument;
         if (!user.isAdmin || !supabaseAdminClient ||
