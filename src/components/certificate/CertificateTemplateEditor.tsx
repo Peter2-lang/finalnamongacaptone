@@ -53,6 +53,8 @@ import { useCertificateTemplateSync } from '../../hooks/useCertificateTemplateSy
 import { CERTIFICATE_FIELD_OPTIONS, extractCertificate } from '../../services/certificateImportService';
 import type { CertificateFieldSuggestion } from '../../services/certificateImportService';
 import { InfoHint } from '../common/InfoHint';
+import { storeCertificateImage } from '../../utils/certificateImage';
+import { reuseTemplateForBarangay } from '../../utils/certificateTemplateReuse';
 import { ImageLinkInput, type ResolvedImageLink } from '../common/ImageLinkInput';
 
 interface CertificateTemplateEditorProps {
@@ -106,6 +108,9 @@ const createBlankTemplate = (barangay = 'All'): CertificateTemplate => {
     updatedAt: now,
   };
 };
+
+// Notices that report a problem get an error icon instead of the success tick.
+const NOTICE_ERROR = /unable|failed|error|could not|cannot|no longer|^enter |^select |denied|invalid/i;
 
 const IMPORT_TEMPLATE_SIZE_LIMIT = 5 * 1024 * 1024;
 
@@ -295,6 +300,11 @@ export const CertificateTemplateEditor: React.FC<CertificateTemplateEditorProps>
   // Selected template state
   const isFocalPerson = userRole === 'focal';
   const canImportTemplates = userRole === 'admin' || userRole === 'super_admin';
+  // "Use in other barangays": copies of this template for all barangays or chosen barangays.
+  const [isReuseOpen, setIsReuseOpen] = useState(false);
+  const [reuseMode, setReuseMode] = useState<'all' | 'selected'>('all');
+  const [reuseTargets, setReuseTargets] = useState<string[]>([]);
+  const [isReusing, setIsReusing] = useState(false);
   const defaultTpl = initialTemplate || createBlankTemplate(isFocalPerson ? assignedBarangay : 'All');
   const [template, setTemplate] = useState<CertificateTemplate>(() => JSON.parse(JSON.stringify(defaultTpl)));
   const [activeSection, setActiveSection] = useState<
@@ -399,29 +409,29 @@ export const CertificateTemplateEditor: React.FC<CertificateTemplateEditorProps>
 
   // Placeholder-only context prevents example data from being mistaken for an issued document.
   const sampleDataContext = useMemo(() => ({
-    resident_name: '—',
-    farmer_name: '—',
-    barangay: template.barangay === 'All' ? '—' : template.barangay,
+    resident_name: '',
+    farmer_name: '',
+    barangay: template.barangay === 'All' ? '' : template.barangay,
     municipality: 'Hinunangan',
     province: 'Southern Leyte',
-    number_of_pigs: '—',
-    heads: '—',
-    buyer_name: '—',
-    buyer_address: '—',
-    destination: '—',
-    purpose: '—',
-    date_issued: '—',
-    or_number: '—',
-    price_per_kilo: '—',
-    amount_paid: '—',
-    animal_type: '—',
-    association_name: '—',
-    farmer_age_civil_status: '—',
-    swine_age: '—',
-    female_count: '—',
-    male_count: '—',
-    color_description: '—',
-    issued_at: template.barangay === 'All' ? '—' : `Barangay ${template.barangay}, Hinunangan, Southern Leyte`,
+    number_of_pigs: '',
+    heads: '',
+    buyer_name: '',
+    buyer_address: '',
+    destination: '',
+    purpose: '',
+    date_issued: '',
+    or_number: '',
+    price_per_kilo: '',
+    amount_paid: '',
+    animal_type: '',
+    association_name: '',
+    farmer_age_civil_status: '',
+    swine_age: '',
+    female_count: '',
+    male_count: '',
+    color_description: '',
+    issued_at: template.barangay === 'All' ? '' : `Barangay ${template.barangay}, Hinunangan, Southern Leyte`,
   }), [template.barangay]);
 
   // Typing stays responsive: the preview re-renders with the latest edits right after, not on every key.
@@ -818,10 +828,12 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
       setIsUploadingAsset(true);
       let url: string;
       let storagePath: string | undefined;
+      let embedded = false;
       if (image.file) {
-        const asset = await mediaApi.uploadCertificateAsset(image.file);
-        url = asset.fileUrl;
-        storagePath = asset.filePath;
+        const stored = await storeCertificateImage(image.file);
+        url = stored.url;
+        storagePath = stored.storagePath;
+        embedded = stored.embedded;
       } else if (image.url) {
         url = image.url;
         storagePath = undefined; // a stored path would be re-signed over the link
@@ -833,7 +845,7 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
         setNewLogoStoragePath(storagePath);
         setNewLogoType('custom');
       }
-      setSaveNotice(null);
+      setSaveNotice(embedded ? 'Logo added. It is kept inside this template; click Save Template to keep it.' : null);
     } catch (error) {
       setSaveNotice(error instanceof Error ? error.message : 'Unable to upload certificate logo.');
       throw error;
@@ -908,14 +920,14 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
     if (!file) return;
     try {
       setIsUploadingAsset(true);
-      const asset = await mediaApi.uploadCertificateAsset(file);
+      const asset = await storeCertificateImage(file, 900);
       setTemplate(prev => ({
         ...prev,
         watermark: {
           ...prev.watermark,
           type: 'custom',
-          customUrl: asset.fileUrl,
-          storagePath: asset.filePath,
+          customUrl: asset.url,
+          storagePath: asset.storagePath,
           enabled: true,
         },
       }));
@@ -1030,6 +1042,37 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
     }
   };
 
+  const handleReuseTemplate = async () => {
+    if (isReusing) return;
+    const targets = reuseMode === 'all' ? ['All'] : reuseTargets;
+    if (!targets.length) { setSaveNotice('Select at least one barangay.'); return; }
+    if (!template.bodyTemplate.trim()) { setSaveNotice('Enter a certificate body before copying the template.'); return; }
+    setIsReusing(true);
+    const saved: CertificateTemplate[] = [];
+    const cleared = new Set<string>();
+    try {
+      for (const target of targets) {
+        const copy = reuseTemplateForBarangay(template, target, { id: createTemplateId() });
+        copy.clearedSignatories.forEach(position => cleared.add(position));
+        saved.push(await onSave(copy.template));
+      }
+      setAvailableTemplates(previous => [...saved, ...previous.filter(item => !saved.some(copy => copy.id === item.id))]);
+      setIsReuseOpen(false);
+      setReuseTargets([]);
+      setSaveNotice(
+        `${saved.length} template${saved.length === 1 ? '' : 's'} saved${reuseMode === 'all' ? ' for all barangays' : ''}.` +
+        (cleared.size ? ` Enter the officials' names (${[...cleared].join(', ')}) in each copy.` : ''),
+      );
+    } catch (error) {
+      setSaveNotice(
+        `${saved.length ? `${saved.length} saved, then: ` : ''}${error instanceof Error ? error.message : 'Unable to save the template copies.'}`,
+      );
+      if (saved.length) setAvailableTemplates(previous => [...saved, ...previous.filter(item => !saved.some(copy => copy.id === item.id))]);
+    } finally {
+      setIsReusing(false);
+    }
+  };
+
   const handleDuplicateTemplate = () => {
     const now = new Date().toISOString();
     const duplicate: CertificateTemplate = {
@@ -1045,11 +1088,68 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
 
   return (
     <div className="flex h-full max-h-full flex-col bg-white text-slate-900 rounded-2xl shadow-xl border border-stone-200 overflow-hidden">
+      {isReuseOpen && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-3" role="dialog" aria-modal="true" aria-labelledby="reuse-template-title">
+          <div className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="border-b border-stone-200 px-5 py-4">
+              <h2 id="reuse-template-title" className="text-sm font-black text-slate-900">Use “{template.name}” in other barangays</h2>
+              <p className="mt-1 text-xs text-stone-600">
+                Saves a copy of this template (layout, text, logos, signatory positions). The barangay name is changed in the title, header and text; the original stays as it is.
+              </p>
+            </div>
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4 text-xs">
+              <label className="flex items-start gap-2 rounded-xl border border-stone-200 p-3">
+                <input type="radio" name="reuse-mode" checked={reuseMode === 'all'} onChange={() => setReuseMode('all')} className="mt-0.5" />
+                <span><b>All barangays (one shared template)</b><br />When a certificate is issued, the issuing barangay's name is filled in automatically.</span>
+              </label>
+              <label className="flex items-start gap-2 rounded-xl border border-stone-200 p-3">
+                <input type="radio" name="reuse-mode" checked={reuseMode === 'selected'} onChange={() => setReuseMode('selected')} className="mt-0.5" />
+                <span><b>Separate copy for each selected barangay</b><br />Use this when each barangay has its own officials and seal.</span>
+              </label>
+              {reuseMode === 'selected' && (
+                <div>
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="font-bold text-stone-700">{reuseTargets.length} selected</span>
+                    <span className="flex gap-2">
+                      <button type="button" className="font-bold text-blue-700" onClick={() => setReuseTargets(HINUNANGAN_BARANGAYS.map(b => b.name).filter(name => name.toLowerCase() !== template.barangay.toLowerCase()))}>Select all</button>
+                      <button type="button" className="font-bold text-stone-600" onClick={() => setReuseTargets([])}>Clear</button>
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                    {HINUNANGAN_BARANGAYS.filter(b => b.name.toLowerCase() !== template.barangay.toLowerCase()).map(b => (
+                      <label key={b.code} className="flex items-center gap-1.5 rounded-lg bg-stone-50 px-2 py-1.5">
+                        <input
+                          type="checkbox"
+                          checked={reuseTargets.includes(b.name)}
+                          onChange={e => setReuseTargets(list => e.target.checked ? [...list, b.name] : list.filter(name => name !== b.name))}
+                        />
+                        <span>{b.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900">
+                Barangay officials' names (Punong Barangay, Kagawad, etc.) and the barangay seal image are left blank in the copies, because they differ per barangay. Fill them in each copy before issuing.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-stone-200 bg-stone-50 px-5 py-3">
+              <button type="button" onClick={() => setIsReuseOpen(false)} disabled={isReusing} className="rounded-xl px-3 py-2 text-xs font-bold text-stone-600 hover:bg-stone-200">Cancel</button>
+              <button type="button" onClick={() => void handleReuseTemplate()} disabled={isReusing || (reuseMode === 'selected' && !reuseTargets.length)} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-600 disabled:opacity-50">
+                {isReusing ? 'Saving copies…' : reuseMode === 'all' ? 'Save for all barangays' : `Save ${reuseTargets.length} cop${reuseTargets.length === 1 ? 'y' : 'ies'}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Toast Notification */}
       {saveNotice && (
         <div className="fixed top-4 right-4 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 border border-emerald-500/50 animate-in fade-in slide-in-from-top-2 duration-200">
-          <Check className="w-5 h-5 text-emerald-400 shrink-0" />
-          <span className="text-xs font-semibold">{saveNotice}</span>
+          {NOTICE_ERROR.test(saveNotice)
+            ? <X className="w-5 h-5 text-rose-400 shrink-0" />
+            : <Check className="w-5 h-5 text-emerald-400 shrink-0" />}
+          <span role={NOTICE_ERROR.test(saveNotice) ? 'alert' : 'status'} className="text-xs font-semibold">{saveNotice}</span>
         </div>
       )}
 
@@ -1094,6 +1194,17 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
             <Copy className="w-4 h-4" />
             <span>Duplicate Template</span>
           </button>
+
+          {canImportTemplates && (
+            <button
+              type="button"
+              onClick={() => setIsReuseOpen(true)}
+              className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <Copy className="w-4 h-4 text-emerald-300" />
+              <span>Use in Other Barangays</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -1765,10 +1876,11 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
                             Select Barangay (Hinunangan 1-40)
                           </label>
                           <select
-                            value={logo.barangayName || template.barangay}
+                            value={HINUNANGAN_BARANGAYS.find(b => b.name.toLowerCase() === (logo.barangayName || '').trim().toLowerCase())?.name || ''}
                             onChange={e => handleUpdateLogo(logo.id, { barangayName: e.target.value })}
                             className="w-full px-2.5 py-1.5 bg-stone-50 border border-stone-300 rounded-lg text-xs font-semibold text-slate-900"
                           >
+                            <option value="">Same as the certificate's barangay</option>
                             {HINUNANGAN_BARANGAYS.map(b => (
                               <option key={b.code} value={b.name}>
                                 {b.name}

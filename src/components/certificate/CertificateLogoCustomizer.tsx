@@ -24,6 +24,7 @@ import {
 import { HINUNANGAN_BARANGAYS } from '../../data/barangays';
 import { mediaApi } from '../../services/api';
 import { InfoHint } from '../common/InfoHint';
+import { storeCertificateImage } from '../../utils/certificateImage';
 import { ImageLinkInput, type ResolvedImageLink } from '../common/ImageLinkInput';
 
 export interface CertificateLogoSettings {
@@ -196,8 +197,8 @@ export const CertificateLogoCustomizer: React.FC<CertificateLogoCustomizerProps>
       setUploadingField(field);
       let next: Record<string, unknown>;
       if (image.file) {
-        const asset = await mediaApi.uploadCertificateAsset(image.file);
-        next = { [field]: asset.fileUrl, [STORAGE_FIELD[field]]: asset.filePath };
+        const stored = await storeCertificateImage(image.file);
+        next = { [field]: stored.url, [STORAGE_FIELD[field]]: stored.storagePath };
       } else if (image.url) {
         // A stored path would be re-signed over the link, so it is cleared.
         next = { [field]: image.url, [STORAGE_FIELD[field]]: undefined };

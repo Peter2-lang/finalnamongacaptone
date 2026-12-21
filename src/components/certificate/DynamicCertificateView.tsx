@@ -17,12 +17,14 @@ interface DynamicCertificateViewProps {
 // Helper to render a specific logo item
 const RenderLogoItem: React.FC<{ logo: CertificateLogoItem; defaultBarangay?: string }> = ({
   logo,
+  defaultBarangay,
 }) => {
   if (!logo.visible) return null;
 
   const width = logo.widthPx || 70;
   const height = logo.heightPx || 70;
-  const label = logo.type === 'barangay' ? `Barangay ${logo.barangayName || 'logo'}` : `${logo.type.replaceAll('_', ' ')} logo`;
+  const barangayName = logo.barangayName || (defaultBarangay && defaultBarangay !== '—' ? defaultBarangay : '');
+  const label = logo.type === 'barangay' ? `Barangay ${barangayName || 'seal'}` : `${logo.type.replaceAll('_', ' ')} logo`;
   return (
     <div style={{ width: `${width}px`, height: `${height}px` }} className="flex items-center justify-center shrink-0">
       {logo.customUrl ? (
@@ -33,7 +35,7 @@ const RenderLogoItem: React.FC<{ logo: CertificateLogoItem; defaultBarangay?: st
           referrerPolicy="no-referrer"
         />
       ) : (
-        <div className="grid h-full w-full place-items-center border border-dashed border-stone-400 p-1 text-center text-[8px] uppercase text-stone-500">
+        <div data-screen-only="true" className="grid h-full w-full place-items-center border border-dashed border-stone-400 p-1 text-center text-[8px] uppercase text-stone-500 print:invisible">
           {label} not uploaded
         </div>
       )}
@@ -105,6 +107,14 @@ export const RenderSignatoryBlock: React.FC<{
   );
 };
 
+const WRITE_IN = '________________';
+
+export function fillBlanks(text: string, previewOnly: boolean): string {
+  let result = text.replace(/\{\{\s*[\w.-]+\s*\}\}/g, WRITE_IN);
+  if (previewOnly) result = result.replace(/(^|[\s(])—(?=[\s).,;:]|$)/gm, `$1${WRITE_IN}`);
+  return result;
+}
+
 export const DynamicCertificateView: React.FC<DynamicCertificateViewProps> = ({
   template,
   data,
@@ -139,7 +149,10 @@ export const DynamicCertificateView: React.FC<DynamicCertificateViewProps> = ({
     municipality: data.municipality || 'Hinunangan',
     province: data.province || 'Southern Leyte',
   };
-  const renderedBodyText = replaceTemplatePlaceholders(template.bodyTemplate || '', fullContext);
+  // A blank template prints as a fill-in form: missing values and unknown placeholders become
+  // write-in lines instead of dashes or raw {{placeholder}} text.
+  const renderedBodyText = fillBlanks(replaceTemplatePlaceholders(template.bodyTemplate || '', fullContext), previewOnly);
+  const empty = previewOnly ? WRITE_IN : '—';
 
   // Split into paragraphs
   const bodyParagraphs = renderedBodyText
@@ -245,7 +258,7 @@ export const DynamicCertificateView: React.FC<DynamicCertificateViewProps> = ({
       }}
     >
       {previewOnly && (
-        <div className="relative z-20 mb-4 border-2 border-amber-700 bg-amber-50 px-3 py-2 text-center font-sans text-xs font-black uppercase tracking-wider text-amber-900">
+        <div className="relative z-20 mb-4 border-2 border-amber-700 bg-amber-50 px-3 py-2 text-center font-sans text-xs font-black uppercase tracking-wider text-amber-900 print:hidden" data-screen-only="true">
           Template preview — not an issued certificate
         </div>
       )}
@@ -411,33 +424,33 @@ export const DynamicCertificateView: React.FC<DynamicCertificateViewProps> = ({
                 <>
                   <p className="font-bold">
                     Official Receipt Paid:{' '}
-                    <span className="font-mono">{data.or_number || '—'}</span> / ₱
-                    {data.amount_paid !== '' && data.amount_paid != null ? data.amount_paid : '—'}
+                    <span className="font-mono">{data.or_number || empty}</span> / ₱
+                    {data.amount_paid !== '' && data.amount_paid != null ? data.amount_paid : empty}
                   </p>
                   <p className="font-bold uppercase">
-                    Issued on: {data.date_issued || '—'}
+                    Issued on: {data.date_issued || empty}
                   </p>
                   <p className="font-bold">
-                    Issued at: {data.issued_at || (rawBrgy !== '—' ? `Barangay ${rawBrgy}, Hinunangan, Southern Leyte` : '—')}
+                    Issued at: {data.issued_at || (rawBrgy !== '—' ? `Barangay ${rawBrgy}, Hinunangan, Southern Leyte` : empty)}
                   </p>
                 </>
               ) : (
                 <>
                   <p className="font-bold">
-                    O. R. # : <span className="font-mono">{data.or_number || '—'}</span>
+                    O. R. # : <span className="font-mono">{data.or_number || empty}</span>
                   </p>
                   <p className="font-bold">
-                    Issued On : {data.date_issued || '—'}
+                    Issued On : {data.date_issued || empty}
                   </p>
                   <p className="font-bold">
-                    Issued At : {data.issued_at || (rawBrgy !== '—' ? `Bgy. ${rawBrgy}, Hinunangan, So. Leyte.` : '—')}
+                    Issued At : {data.issued_at || (rawBrgy !== '—' ? `Bgy. ${rawBrgy}, Hinunangan, So. Leyte.` : empty)}
                   </p>
                 </>
               )}
             </div>
 
             <div className="text-[10px] text-stone-400 font-mono text-right">
-              <span>Doc Ref: {data.certificateNo || '—'}</span>
+              <span>Doc Ref: {data.certificateNo || empty}</span>
               <br />
               <span>LGU Hinunangan • DA Swine Registry System</span>
             </div>

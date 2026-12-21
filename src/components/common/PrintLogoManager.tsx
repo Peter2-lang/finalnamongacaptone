@@ -4,31 +4,9 @@ import { savePrintLogos, usePrintLogos } from '../../hooks/usePrintLogos';
 import { MAX_PRINT_LOGOS, orderedEnabledLogos, type PrintLogo, type PrintLogoPosition } from '../../utils/printLogos';
 import { InfoHint } from './InfoHint';
 import { ImageLinkInput, type ResolvedImageLink } from './ImageLinkInput';
+import { imageFileToDataUrl } from '../../utils/imageDataUrl';
 
-const MAX_SIDE = 360;
-
-/** Reads an image file and shrinks it to at most 360 px, keeping transparency (PNG). */
-function fileToLogoDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    if (!/^image\/(png|jpe?g|webp|gif|svg\+xml)$/.test(file.type)) return reject(new Error('Choose a PNG, JPG, WEBP, GIF or SVG image.'));
-    if (file.size > 8 * 1024 * 1024) return reject(new Error('The image is larger than 8 MB.'));
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      const w = img.naturalWidth || MAX_SIDE, h = img.naturalHeight || MAX_SIDE;
-      const scale = Math.min(1, MAX_SIDE / Math.max(w, h));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(w * scale)); canvas.height = Math.max(1, Math.round(h * scale));
-      const ctx = canvas.getContext('2d');
-      if (!ctx) { URL.revokeObjectURL(url); return reject(new Error('This browser cannot process images.')); }
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      URL.revokeObjectURL(url);
-      resolve(canvas.toDataURL('image/png'));
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('The image could not be read.')); };
-    img.src = url;
-  });
-}
+const fileToLogoDataUrl = (file: File) => imageFileToDataUrl(file, 360);
 
 const POSITION_LABEL: Record<PrintLogoPosition, string> = { left: 'Left of the header', center: 'Center (between)', right: 'Right of the header' };
 
