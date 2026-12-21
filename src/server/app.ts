@@ -1472,6 +1472,20 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
   // 2. SWINE RECORDS - STRICT DATABASE SOURCE OF TRUTH
   // =========================================================================
 
+  /** Signs an upload; creates the Storage bucket first when the project does not have it yet. */
+  async function createSignedUploadToken(bucket: string, filePath: string, isPublic: boolean): Promise<string> {
+    if (!supabaseAdminClient) throw new Error('Supabase Storage is unavailable.');
+    let signed = await supabaseAdminClient.storage.from(bucket).createSignedUploadUrl(filePath);
+    if (signed.error && /bucket.*not.*found|not.*found|does not exist/i.test(signed.error.message || '')) {
+      const created = await supabaseAdminClient.storage.createBucket(bucket, { public: isPublic });
+      if (created.error && !/already exists/i.test(created.error.message || '')) throw created.error;
+      console.info('[storage] created missing bucket', { bucket, public: isPublic });
+      signed = await supabaseAdminClient.storage.from(bucket).createSignedUploadUrl(filePath);
+    }
+    if (signed.error) throw signed.error;
+    return signed.data.token;
+  }
+
   app.post('/api/storage/upload-url', async (req, res) => {
     const user = getUserSecurityContext(req);
     const { target, fileName, mimeType, documentId } = req.body || {};
@@ -1486,7 +1500,7 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
       if (problem) return res.status(400).json({ success: false, error: problem });
       const filePath = `${messageFilePrefix(user.userId)}${randomUUID()}-${safeMessageFileName(fileName)}`;
       try {
-        const signed = await supabaseAdminClient.storage.from('documents').createSignedUploadUrl(filePath);
+        const signed = { error: null, data: { token: await createSignedUploadToken('documents', filePath, false) } };
         if (signed.error) throw signed.error;
         return res.json({ success: true, bucket: 'documents', filePath, token: signed.data.token, mimeType: messageFileType(fileName) });
       } catch (error) {
@@ -1510,7 +1524,7 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
       try {
         const safeFileName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-120) || 'certificate-source';
         const filePath = `shared/certificate-imports/${randomUUID()}-${safeFileName}`;
-        const signed = await supabaseAdminClient.storage.from('certificates').createSignedUploadUrl(filePath);
+        const signed = { error: null, data: { token: await createSignedUploadToken('certificates', filePath, false) } };
         if (signed.error) throw signed.error;
         return res.json({ success: true, bucket: 'certificates', filePath, token: signed.data.token });
       } catch (error) {
@@ -1544,7 +1558,7 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
         if (!existing.rows.length) return res.status(404).json({ success: false, error: 'Save the legal document record before uploading an attachment.' });
         const safeFileName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-120) || 'legal-document';
         const filePath = `legal-documents/${documentId}/${randomUUID()}-${safeFileName}`;
-        const signed = await supabaseAdminClient.storage.from('documents').createSignedUploadUrl(filePath);
+        const signed = { error: null, data: { token: await createSignedUploadToken('documents', filePath, false) } };
         if (signed.error) throw signed.error;
         return res.json({ success: true, bucket: 'documents', filePath, token: signed.data.token });
       } catch (error) {
@@ -1561,10 +1575,12 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
       : `direct/${user.userId}/`;
     const filePath = `${prefix}${randomUUID()}-${fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-120)}`;
     try {
-      const signed = await supabaseAdminClient.storage.from(bucket).createSignedUploadUrl(filePath);
-      if (signed.error) throw signed.error;
-      return res.json({ success: true, bucket, filePath, token: signed.data.token });
-    } catch { return res.status(503).json({ success: false, error: 'Unable to prepare a Storage upload.' }); }
+      const token = await createSignedUploadToken(bucket, filePath, target !== 'certificate');
+      return res.json({ success: true, bucket, filePath, token });
+    } catch (error) {
+      console.error('[storage] unable to prepare upload', { bucket, target, detail: error instanceof Error ? error.message.slice(0, 300) : String(error) });
+      return res.status(503).json({ success: false, error: 'Unable to prepare a Storage upload.' });
+    }
   });
 
   app.post('/api/certificate-template-sources/complete', async (req, res) => {

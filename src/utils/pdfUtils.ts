@@ -86,7 +86,7 @@ export async function downloadElementAsPdf(
     backgroundColor: '#ffffff',
     onclone: replaceOklchInClone,
     // Buttons and other screen-only controls stay out of downloaded documents, as in print.
-    ignoreElements: (node: Element) => node.classList?.contains('no-print') ?? false,
+    ignoreElements: (node: Element) => Boolean(node.classList?.contains('no-print') || node.hasAttribute?.('data-screen-only')),
   });
 
   void import('../services/activityLogApi.ts').then(m => m.logExportEvent(filename, 'pdf')).catch(() => {});
