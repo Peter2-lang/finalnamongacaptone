@@ -53,6 +53,7 @@ import { useCertificateTemplateSync } from '../../hooks/useCertificateTemplateSy
 import { CERTIFICATE_FIELD_OPTIONS, extractCertificate } from '../../services/certificateImportService';
 import type { CertificateFieldSuggestion } from '../../services/certificateImportService';
 import { InfoHint } from '../common/InfoHint';
+import { ImageLinkInput, type ResolvedImageLink } from '../common/ImageLinkInput';
 
 interface CertificateTemplateEditorProps {
   initialTemplate?: CertificateTemplate;
@@ -810,26 +811,41 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
     setTemplate(prev => ({ ...prev, logos: list }));
   };
 
-  const handleLogoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>, logoId?: string) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  // A logo comes from an uploaded file, an image copied from a link (stored like an upload), or a
+  // plain https link when the other site does not allow copying.
+  const applyLogoImage = async (image: { file?: File; url?: string }, logoId?: string) => {
     try {
       setIsUploadingAsset(true);
-      const asset = await mediaApi.uploadCertificateAsset(file);
-      const url = asset.fileUrl;
+      let url: string;
+      let storagePath: string | undefined;
+      if (image.file) {
+        const asset = await mediaApi.uploadCertificateAsset(image.file);
+        url = asset.fileUrl;
+        storagePath = asset.filePath;
+      } else if (image.url) {
+        url = image.url;
+        storagePath = undefined; // a stored path would be re-signed over the link
+      } else return;
       if (logoId) {
-        handleUpdateLogo(logoId, { type: 'custom', customUrl: url, storagePath: asset.filePath });
+        handleUpdateLogo(logoId, { type: 'custom', customUrl: url, storagePath });
       } else {
         setNewLogoCustomUrl(url);
-        setNewLogoStoragePath(asset.filePath);
+        setNewLogoStoragePath(storagePath);
         setNewLogoType('custom');
       }
       setSaveNotice(null);
     } catch (error) {
       setSaveNotice(error instanceof Error ? error.message : 'Unable to upload certificate logo.');
+      throw error;
     } finally {
       setIsUploadingAsset(false);
     }
+  };
+
+  const handleLogoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>, logoId?: string) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await applyLogoImage({ file }, logoId).catch(() => {});
   };
 
   // ==========================================
@@ -1779,6 +1795,10 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
                             <Check className="w-3.5 h-3.5" /> Custom Image Attached
                           </span>
                         )}
+                        <div className="w-full">
+                          <ImageLinkInput compact disabled={isUploadingAsset}
+                            onResolved={(image: ResolvedImageLink) => applyLogoImage(image, logo.id)} />
+                        </div>
                       </div>
                     </div>
                   ))
@@ -2457,6 +2477,13 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
                     onChange={e => handleLogoFileUpload(e)}
                     className="w-full text-xs"
                   />
+                  <div className="mt-2">
+                    <ImageLinkInput compact disabled={isUploadingAsset}
+                      onResolved={(image: ResolvedImageLink) => applyLogoImage(image)} />
+                  </div>
+                  {newLogoCustomUrl && (
+                    <img src={newLogoCustomUrl} alt="New seal preview" className="mt-2 h-14 w-14 rounded-full border border-stone-200 object-contain bg-white" />
+                  )}
                 </div>
               )}
 

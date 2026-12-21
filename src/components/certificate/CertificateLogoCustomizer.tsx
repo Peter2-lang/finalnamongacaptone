@@ -24,6 +24,7 @@ import {
 import { HINUNANGAN_BARANGAYS } from '../../data/barangays';
 import { mediaApi } from '../../services/api';
 import { InfoHint } from '../common/InfoHint';
+import { ImageLinkInput, type ResolvedImageLink } from '../common/ImageLinkInput';
 
 export interface CertificateLogoSettings {
   leftLogoType: string;
@@ -176,30 +177,50 @@ export const CertificateLogoCustomizer: React.FC<CertificateLogoCustomizerProps>
     onChange(updated);
   };
 
-  const handleFileUpload = async (
-    e: React.ChangeEvent<HTMLInputElement>,
-    field: 'leftLogoUrl' | 'centerLogoUrl' | 'rightLogoUrl' | 'watermarkUrl'
-  ) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  type LogoField = 'leftLogoUrl' | 'centerLogoUrl' | 'rightLogoUrl' | 'watermarkUrl';
+  const STORAGE_FIELD: Record<LogoField, string> = {
+    leftLogoUrl: 'leftLogoStoragePath',
+    centerLogoUrl: 'centerLogoStoragePath',
+    rightLogoUrl: 'rightLogoStoragePath',
+    watermarkUrl: 'watermarkStoragePath',
+  };
+  const TYPE_FIELD: Record<LogoField, string> = {
+    leftLogoUrl: 'leftLogoType',
+    centerLogoUrl: 'centerLogoType',
+    rightLogoUrl: 'rightLogoType',
+    watermarkUrl: 'watermarkType',
+  };
+  // Upload a file (or an image copied from a link) to storage, or keep a plain https link.
+  const applyLogoImage = async (field: LogoField, image: { file?: File; url?: string }) => {
     try {
       setUploadingField(field);
-      const asset = await mediaApi.uploadCertificateAsset(file);
-      const storageField = {
-        leftLogoUrl: 'leftLogoStoragePath',
-        centerLogoUrl: 'centerLogoStoragePath',
-        rightLogoUrl: 'rightLogoStoragePath',
-        watermarkUrl: 'watermarkStoragePath',
-      }[field];
-      const updated = { ...localSettings, [field]: asset.fileUrl, [storageField]: asset.filePath };
+      let next: Record<string, unknown>;
+      if (image.file) {
+        const asset = await mediaApi.uploadCertificateAsset(image.file);
+        next = { [field]: asset.fileUrl, [STORAGE_FIELD[field]]: asset.filePath };
+      } else if (image.url) {
+        // A stored path would be re-signed over the link, so it is cleared.
+        next = { [field]: image.url, [STORAGE_FIELD[field]]: undefined };
+      } else return;
+      const updated = { ...localSettings, ...next, [TYPE_FIELD[field]]: 'custom' } as CertificateLogoSettings;
       setLocalSettings(updated);
       onChange(updated);
     } catch (error) {
       alertError(error instanceof Error ? error.message : 'Unable to upload certificate logo to Supabase Storage.');
+      throw error;
     } finally {
       setUploadingField(null);
     }
   };
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>, field: LogoField) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await applyLogoImage(field, { file }).catch(() => {});
+  };
+  const linkInput = (field: LogoField) => (
+    <ImageLinkInput compact disabled={uploadingField === field}
+      onResolved={(image: ResolvedImageLink) => applyLogoImage(field, image)} />
+  );
 
   return (
     <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-150">
@@ -391,6 +412,7 @@ export const CertificateLogoCustomizer: React.FC<CertificateLogoCustomizerProps>
                   disabled={uploadingField === 'leftLogoUrl'}
                   className="w-full text-xs text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer disabled:opacity-50"
                 />
+                {linkInput('leftLogoUrl')}
               </div>
             </div>
 
@@ -449,6 +471,7 @@ export const CertificateLogoCustomizer: React.FC<CertificateLogoCustomizerProps>
                     disabled={uploadingField === 'centerLogoUrl'}
                     className="w-full text-xs text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer disabled:opacity-50"
                   />
+                {linkInput('centerLogoUrl')}
                 </div>
               </div>
             </div>
@@ -511,6 +534,7 @@ export const CertificateLogoCustomizer: React.FC<CertificateLogoCustomizerProps>
                     disabled={uploadingField === 'rightLogoUrl'}
                     className="w-full text-xs text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer disabled:opacity-50"
                   />
+                {linkInput('rightLogoUrl')}
                 </div>
               </div>
             </div>

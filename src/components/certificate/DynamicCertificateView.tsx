@@ -158,13 +158,15 @@ export const DynamicCertificateView: React.FC<DynamicCertificateViewProps> = ({
   // Sort all signatories by order
   const signatories = (template.signatories || []).slice().sort((a, b) => a.order - b.order);
 
+  // Imported or older templates may not have a header section.
+  const header: Partial<CertificateTemplate['header']> = template.header || {};
   // Header border styling
   const headerBorderClass =
-    template.header.borderStyle === 'double'
+    header.borderStyle === 'double'
       ? 'border-b-4 border-double border-stone-800'
-      : template.header.borderStyle === 'green_line'
+      : header.borderStyle === 'green_line'
       ? 'border-b-2 border-emerald-700'
-      : template.header.borderStyle === 'none'
+      : header.borderStyle === 'none'
       ? ''
       : 'border-b border-stone-300';
 
@@ -289,30 +291,30 @@ export const DynamicCertificateView: React.FC<DynamicCertificateViewProps> = ({
                 </div>
               )}
               <p className="text-[11px] font-semibold text-stone-700 tracking-wider">
-                {template.header.countryText || 'Republic of the Philippines'}
+                {header.countryText || 'Republic of the Philippines'}
               </p>
               <p className="text-xs font-bold text-stone-800">
-                {template.header.provinceText || 'Province of Southern Leyte'}
+                {header.provinceText || 'Province of Southern Leyte'}
               </p>
               <p className="text-xs font-black uppercase text-stone-900 tracking-wide">
-                {template.header.municipalityText || 'MUNICIPALITY OF HINUNANGAN'}
+                {header.municipalityText || 'MUNICIPALITY OF HINUNANGAN'}
               </p>
               <p className="text-sm font-black uppercase text-blue-900 tracking-wider">
-                {template.header.barangayText || `BARANGAY ${brgyDisplay}`}
+                {header.barangayText || `BARANGAY ${brgyDisplay}`}
               </p>
-              {template.header.officeTitle && (
+              {header.officeTitle && (
                 <p className="text-xs font-extrabold uppercase text-stone-800 pt-0.5">
-                  {template.header.officeTitle}
+                  {header.officeTitle}
                 </p>
               )}
-              {(template.header.contactEmail || template.header.contactPhone) && (
+              {(header.contactEmail || header.contactPhone) && (
                 <p className="text-[10px] text-stone-500 font-sans">
-                  {[template.header.contactEmail, template.header.contactPhone].filter(Boolean).join(' • ')}
+                  {[header.contactEmail, header.contactPhone].filter(Boolean).join(' • ')}
                 </p>
               )}
-              {template.header.mottoOrSubtitle && (
+              {header.mottoOrSubtitle && (
                 <p className="text-[10px] italic text-stone-600 font-serif">
-                  &ldquo;{template.header.mottoOrSubtitle}&rdquo;
+                  &ldquo;{header.mottoOrSubtitle}&rdquo;
                 </p>
               )}
             </div>
@@ -405,7 +407,7 @@ export const DynamicCertificateView: React.FC<DynamicCertificateViewProps> = ({
         {template.receipt?.showReceiptBox && (
           <div className="pt-8 border-t border-stone-200 flex flex-wrap items-end justify-between gap-4 font-sans text-xs">
             <div className="space-y-1 text-stone-800">
-              {template.receipt.formatStyle === 'nava' ? (
+              {template.receipt?.formatStyle === 'nava' ? (
                 <>
                   <p className="font-bold">
                     Official Receipt Paid:{' '}

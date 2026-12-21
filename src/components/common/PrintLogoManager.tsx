@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, ImagePlus, Loader2, RefreshCw, Save, Trash2, X } fr
 import { savePrintLogos, usePrintLogos } from '../../hooks/usePrintLogos';
 import { MAX_PRINT_LOGOS, orderedEnabledLogos, type PrintLogo, type PrintLogoPosition } from '../../utils/printLogos';
 import { InfoHint } from './InfoHint';
+import { ImageLinkInput, type ResolvedImageLink } from './ImageLinkInput';
 
 const MAX_SIDE = 360;
 
@@ -56,6 +57,17 @@ export const PrintLogoManager: React.FC<{ isOpen: boolean; onClose: () => void; 
     [next[index], next[target]] = [next[target], next[index]];
     return next;
   });
+  // An image link is copied into the document when the site allows it; otherwise the https link is kept.
+  const linkImageUrl = async (image: ResolvedImageLink) => image.file ? fileToLogoDataUrl(image.file) : image.url;
+  const onAddLink = async (image: ResolvedImageLink) => {
+    if (draft.length >= MAX_PRINT_LOGOS) throw new Error(`At most ${MAX_PRINT_LOGOS} logos.`);
+    const imageUrl = await linkImageUrl(image);
+    const used = new Set(draft.filter(l => l.enabled).map(l => l.position));
+    const position: PrintLogoPosition = !used.has('left') ? 'left' : !used.has('right') ? 'right' : 'center';
+    const name = (image.url.split('/').pop() || 'Logo').split(/[?#]/)[0].replace(/\.[^.]+$/, '').slice(0, 60) || 'Logo';
+    setDraft(list => [...list, { id: `logo-${Date.now().toString(36)}`, name, imageUrl, position, enabled: true }]);
+    setMessage(null);
+  };
   const onAdd = async (file?: File) => {
     if (!file) return;
     try {
@@ -129,8 +141,14 @@ export const PrintLogoManager: React.FC<{ isOpen: boolean; onClose: () => void; 
                     <label className="mr-1 inline-flex items-center gap-1.5 text-[11px] font-semibold text-stone-700"><input type="checkbox" checked={logo.enabled} onChange={e => update(logo.id, { enabled: e.target.checked })} /> Print</label>
                     <button type="button" title="Move up" aria-label={`Move ${logo.name} up`} onClick={() => move(index, -1)} disabled={index === 0} className="rounded-lg p-1.5 text-stone-600 hover:bg-stone-100 disabled:opacity-30"><ArrowUp className="h-4 w-4" /></button>
                     <button type="button" title="Move down" aria-label={`Move ${logo.name} down`} onClick={() => move(index, 1)} disabled={index === draft.length - 1} className="rounded-lg p-1.5 text-stone-600 hover:bg-stone-100 disabled:opacity-30"><ArrowDown className="h-4 w-4" /></button>
-                    <button type="button" title="Replace image" aria-label={`Replace ${logo.name} image`} onClick={() => { replaceTarget.current = logo.id; replaceInput.current?.click(); }} className="rounded-lg p-1.5 text-stone-600 hover:bg-stone-100"><RefreshCw className="h-4 w-4" /></button>
+                    <button type="button" title="Replace image (upload)" aria-label={`Replace ${logo.name} image`} onClick={() => { replaceTarget.current = logo.id; replaceInput.current?.click(); }} className="rounded-lg p-1.5 text-stone-600 hover:bg-stone-100"><RefreshCw className="h-4 w-4" /></button>
                     <button type="button" title="Delete" aria-label={`Delete ${logo.name}`} onClick={() => { if (window.confirm(`Delete the logo "${logo.name}"?`)) setDraft(list => list.filter(l => l.id !== logo.id)); }} className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-50"><Trash2 className="h-4 w-4" /></button>
+                  </div>
+                )}
+                {canEdit && (
+                  <div className="w-full">
+                    <ImageLinkInput compact label="Replace with an image link" disabled={busy}
+                      onResolved={async image => { update(logo.id, { imageUrl: await linkImageUrl(image) }); setMessage(null); }} />
                   </div>
                 )}
               </li>
@@ -146,6 +164,9 @@ export const PrintLogoManager: React.FC<{ isOpen: boolean; onClose: () => void; 
             <button type="button" onClick={() => addInput.current?.click()} disabled={draft.length >= MAX_PRINT_LOGOS || busy} className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-bold text-stone-800 hover:bg-stone-100 disabled:opacity-50">
               <ImagePlus className="h-4 w-4" /> Add logo {draft.length >= MAX_PRINT_LOGOS ? `(max ${MAX_PRINT_LOGOS})` : ''}
             </button>
+            <div className="min-w-[240px] flex-1">
+              <ImageLinkInput compact label="Or add a logo from an image link" disabled={busy || draft.length >= MAX_PRINT_LOGOS} onResolved={onAddLink} />
+            </div>
             <div className="flex gap-2">
               <button type="button" onClick={onClose} disabled={busy} className="rounded-xl px-3 py-2 text-xs font-bold text-stone-600 hover:bg-stone-200">Close</button>
               <button type="button" onClick={() => void onSave()} disabled={busy || !dirty} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-600 disabled:opacity-50">
