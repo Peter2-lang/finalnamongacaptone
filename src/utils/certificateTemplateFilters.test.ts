@@ -4,6 +4,8 @@ import {
   filterCertificateTemplates,
   filterCertificateTemplatesForUser,
   isCertificateTemplateIssuable,
+  isTemplateForBarangay,
+  pickCertificateTemplate,
 } from './certificateTemplateFilters';
 
 function createTemplate(overrides: Partial<CertificateTemplate> = {}): CertificateTemplate {
@@ -122,5 +124,16 @@ assert.equal(
   templates.length,
   'admins retain access to all templates',
 );
+
+// Choosing the template for an issuing barangay.
+assert.equal(isTemplateForBarangay(globalTemplate, 'Nava'), true, 'shared templates suit every barangay');
+assert.equal(isTemplateForBarangay(tuburan, ' tuburan '), true, 'barangay names ignore case and spaces');
+assert.equal(isTemplateForBarangay(tuburan, 'Nava'), false, 'a barangay template does not suit another barangay');
+assert.equal(pickCertificateTemplate([ambacon, tuburan], 'Tuburan')?.id, 'tuburan', 'the barangay template is chosen');
+assert.equal(pickCertificateTemplate([ambacon, globalTemplate], 'Ambacon', 'global')?.id, 'global', 'a suitable current choice is kept');
+assert.equal(pickCertificateTemplate([ambacon, tuburan], 'Ambacon', 'tuburan')?.id, 'ambacon', 'an unsuitable choice gives way to the barangay template');
+assert.equal(pickCertificateTemplate([ambacon, tuburan], 'Nava', 'tuburan')?.id, 'tuburan', 'without a barangay template the current choice is used');
+assert.equal(pickCertificateTemplate([ambacon, tuburan], 'Nava')?.id, 'ambacon', 'without a barangay template or choice any issuable template is used');
+assert.equal(pickCertificateTemplate([importedDraft], 'Ambacon', 'imported-draft'), undefined, 'drafts are never chosen');
 
 console.log('All certificate template filtering and scope tests passed.');

@@ -26,6 +26,7 @@ import { Barangay, SwineRecord, UserAccount, IssuedCertificate, CertificateTempl
 import { DynamicCertificateView } from './DynamicCertificateView';
 import { certificatesApi, moduleDataApi } from '../../services/api';
 import { replaceTemplatePlaceholders } from '../../utils/templateReplacer';
+import { isTemplateForBarangay, pickCertificateTemplate } from '../../utils/certificateTemplateFilters';
 import { calculateSwineAge } from '../../utils/swineRegistryLogic';
 import { InfoHint } from '../common/InfoHint';
 
@@ -39,6 +40,8 @@ interface CreateCertificateModalProps {
   canCreateTemplate: boolean;
   onCreateTemplate: () => void;
   latestSavedTemplate?: CertificateTemplate | null;
+  /** Template shown in the preview behind this form; used first when it suits the barangay. */
+  previewTemplateId?: string;
   initialData?: any;
 }
 
@@ -83,6 +86,7 @@ export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
   canCreateTemplate,
   onCreateTemplate,
   latestSavedTemplate,
+  previewTemplateId,
   initialData,
 }) => {
   const [allTemplates, setAllTemplates] = useState<CertificateTemplate[]>([]);
@@ -230,14 +234,8 @@ export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
             currentUser?.assignedBarangay ||
             barangays[0]?.name ||
             ''
-          )
-            .trim()
-            .toLowerCase();
-          const preferred = templates.find(template => {
-            const scope = (template.barangay || '').trim().toLowerCase();
-            return template.isActive && (!scope || scope === 'all' || scope === selectedScope);
-          });
-          setSelectedTemplateId(preferred?.id || '');
+          );
+          setSelectedTemplateId(pickCertificateTemplate(templates, selectedScope, previewTemplateId)?.id || '');
         }
       })
       .catch(error => {
@@ -310,21 +308,10 @@ export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
     if (!selectedBarangay && barangays.length > 0) setSelectedBarangay(barangays[0].name);
   }, [barangays, selectedBarangay]);
 
-  // When barangay changes, auto-suggest template if user hasn't explicitly locked another
+  // When barangay changes, switch to its template; without one, keep the current template.
   useEffect(() => {
     if (initialData?.templateId) return;
-    const matched = allTemplates.find(
-      template =>
-        template.isActive &&
-        (!template.barangay ||
-          template.barangay === 'All' ||
-          template.barangay.toLowerCase() === selectedBarangay.toLowerCase())
-    );
-    if (matched && matched.id !== selectedTemplateId) {
-      setSelectedTemplateId(matched.id);
-    } else if (!matched && !initialData?.templateId) {
-      setSelectedTemplateId('');
-    }
+    setSelectedTemplateId(current => pickCertificateTemplate(allTemplates, selectedBarangay, current)?.id || '');
   }, [allTemplates, selectedBarangay, initialData?.templateId]);
 
   // When farmer is selected from swine list
@@ -377,7 +364,9 @@ export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
           <p>
             {isLoadingTemplates
               ? 'Loading certificate templates from database...'
-              : saveError || 'No certificate templates are available.'}
+              : saveError || (allTemplates.length > 0
+                ? 'The saved certificate templates are still drafts. Open "Customize template & logos" and tick "Approved for certificate issuance".'
+                : 'No certificate templates are available.')}
           </p>
           {!isLoadingTemplates && canCreateTemplate && (
             <button
@@ -616,6 +605,11 @@ export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
     <div className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 animate-in fade-in duration-150">
       <div className="bg-white max-w-5xl w-full rounded-2xl shadow-2xl border border-stone-200 flex flex-col max-h-[95vh] overflow-hidden">
         {saveError && <div role="alert" className="border-b border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{<LocalizedFeedback value={saveError} />}</div>}
+        {!isEditMode && !isTemplateForBarangay(activeTemplate, selectedBarangay) && (
+          <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+            This template was made for Barangay {activeTemplate.barangay}, not Barangay {selectedBarangay}. Check the barangay name, logos and signatories in the preview before issuing.
+          </div>
+        )}
         {isLoadingTemplates && <div role="status" className="px-4 py-2 text-xs text-stone-600">Loading templates from database...</div>}
 
         {/* Header Bar */}

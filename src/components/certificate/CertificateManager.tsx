@@ -1975,6 +1975,7 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
           setIsTemplateEditorOpen(true);
         }}
         latestSavedTemplate={latestSavedTemplate}
+        previewTemplateId={selectedTemplateId}
         initialData={certificateToEdit || certificateDraftFromRecord || certificateDraftFromPreview}
       />
 

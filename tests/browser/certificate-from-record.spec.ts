@@ -64,6 +64,33 @@ test('Generate Certificate opens the issuing form filled from that farmer and sw
   await page.keyboard.press('Escape');
 });
 
+test('issuing uses the previewed template when the barangay has no template of its own', async ({ page }, info) => {
+  test.skip(info.project.name === 'mobile', 'Same flow; covered on desktop.');
+  await fixture(page, 'admin', { records, barangays: [{ id: 'b-1', name: 'Ambacon' }, { id: 'b-2', name: 'Canipaan' }, { id: 'b-3', name: 'Nava' }] });
+  const nava = { ...template, id: 'tpl-nava', name: 'Nava Certification', barangay: 'Nava' };
+  const canipaan = { ...template, id: 'tpl-canipaan', name: 'Canipaan Certification', barangay: 'Canipaan' };
+  await page.route('**/api/module-data/certificate_templates', route =>
+    route.request().method() === 'GET' ? route.fulfill({ json: { success: true, data: [nava, canipaan] } }) : route.fallback(),
+  );
+  await page.goto('/certificate');
+  await page.getByTitle('Nava Certification').selectOption('tpl-canipaan');
+  await page.getByRole('button', { name: 'Issue Official Certificate' }).click();
+  await expect(page.getByRole('button', { name: /Save & Issue Certificate/ })).toBeVisible();
+  await expect(page.getByText('No certificate templates are available.')).toHaveCount(0);
+  const notice = page.getByText(/This template was made for Barangay Canipaan/);
+  await expect(notice).toHaveCount(0);
+
+  // A barangay without its own template keeps the form open and says whose template it is.
+  await page.getByRole('combobox', { name: 'Barangay of Origin' }).selectOption('Ambacon');
+  await expect(page.getByRole('button', { name: /Save & Issue Certificate/ })).toBeVisible();
+  await expect(notice).toBeVisible();
+  await page.screenshot({ path: 'test-results/certificate-template-fallback.png' });
+
+  // A barangay with its own template switches to it.
+  await page.getByRole('combobox', { name: 'Barangay of Origin' }).selectOption('Nava');
+  await expect(page.getByText(/This template was made for/)).toHaveCount(0);
+});
+
 test('an administrator can delete a certificate template', async ({ page }, info) => {
   test.skip(info.project.name === 'mobile', 'Same flow; covered on desktop.');
   await fixture(page, 'admin', { records, barangays: [{ id: 'b-1', name: 'Ambacon' }] });

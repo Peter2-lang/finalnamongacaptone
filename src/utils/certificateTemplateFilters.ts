@@ -20,6 +20,27 @@ export function isCertificateTemplateIssuable(template: CertificateTemplate): bo
 
 const normalize = (value: string | undefined) => (value || '').trim().toLocaleLowerCase();
 
+/** Shared templates suit every barangay; the others only their own. */
+export function isTemplateForBarangay(template: CertificateTemplate, barangay: string): boolean {
+  const scope = normalize(template.barangay);
+  return !scope || scope === 'all' || scope === normalize(barangay);
+}
+
+/**
+ * The template to issue with: the current choice when it suits the barangay, then one that does,
+ * then the current choice or any other issuable template, so issuing is never blocked by scope.
+ */
+export function pickCertificateTemplate(
+  templates: CertificateTemplate[],
+  barangay: string,
+  currentId = '',
+): CertificateTemplate | undefined {
+  const issuable = templates.filter(isCertificateTemplateIssuable);
+  const suitable = issuable.filter(template => isTemplateForBarangay(template, barangay));
+  const current = (list: CertificateTemplate[]) => list.find(template => template.id === currentId);
+  return current(suitable) || suitable[0] || current(issuable) || issuable[0];
+}
+
 export function filterCertificateTemplates(
   templates: CertificateTemplate[],
   filters: CertificateTemplateFilters,
