@@ -8,6 +8,8 @@ import { MapNavigationControls } from './MapNavigationControls';
 import { DensityHeatLayer, HEAT_GRADIENT_CSS, type HeatPoint } from './densityHeatLayer';
 import type { LiveFix } from '../../hooks/useLiveLocation';
 import { useApiSettings } from '../../services/apiSettings.ts';
+import { biosecurityApi } from '../../services/api';
+import type { BiosecurityIncident } from '../../types';
 import React, { Component, Suspense, lazy, useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import {
   MapPin,
@@ -318,6 +320,28 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
   };
 
   // Compute live metrics from single source of truth: Swine Records
+  // Unresolved incidents logged in Barangay Biosecurity, outlined on the map.
+  const [biosecurityIncidents, setBiosecurityIncidents] = useState<BiosecurityIncident[]>([]);
+  useEffect(() => {
+    if (isLocationPicker || !currentUser) return;
+    let active = true;
+    const load = () => biosecurityApi.getIncidents()
+      .then(items => { if (active && Array.isArray(items)) setBiosecurityIncidents(items); })
+      .catch(() => { /* No access or offline: the map shows zones only. */ });
+    void load();
+    window.addEventListener('focus', load);
+    return () => { active = false; window.removeEventListener('focus', load); };
+  }, [isLocationPicker, currentUser?.id]);
+  const openIncidentsByBarangay = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const incident of biosecurityIncidents) {
+      if (!incident || incident.resolved) continue;
+      const key = (incident.barangay || '').trim().toLowerCase();
+      if (key) counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return counts;
+  }, [biosecurityIncidents]);
+
   const allBarangayMetrics = useMemo(() => {
     return computeBarangayGisMetrics(barangays, swineList, authorizedBarangayName);
   }, [barangays, swineList, authorizedBarangayName]);
@@ -664,7 +688,8 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
       if (!polygonCoords || polygonCoords.length < 3) return;
 
       const metric = allBarangayMetrics.find(m => m.barangayName.toLowerCase() === b.name.toLowerCase());
-      const riskLevel = metric?.riskLevel || b.defaultRiskLevel;
+      const riskLevel = metric?.riskLevel || 'green';
+      const openIncidents = openIncidentsByBarangay.get(b.name.toLowerCase()) || 0;
       const heatMetric = heatmapBarangayMetrics.find(m => m.barangayName.toLowerCase() === b.name.toLowerCase());
       const populationColor = showHeatmap && heatmapMode === 'swine_density' && heatMetric?.totalSwine
         ? getPopulationClassColor(heatMetric.populationClass)
@@ -677,12 +702,19 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
       );
 
       const poly = L.polygon(polygonCoords, {
-        color: isSelected ? '#10b981' : strokeColor,
-        weight: isSelected ? 3.5 : 1.5,
+        // An open incident is outlined with a dashed red border; the fill keeps the declared zone.
+        color: isSelected ? '#10b981' : openIncidents ? '#dc2626' : strokeColor,
+        weight: isSelected ? 3.5 : openIncidents ? 3 : 1.5,
+        dashArray: openIncidents && !isSelected ? '6 4' : undefined,
         opacity: isSelected ? 1 : 0.9,
         fillColor: isSelected ? '#10b981' : strokeColor,
         fillOpacity: isSelected ? Math.max(boundaryOpacity + 0.25, 0.42) : boundaryOpacity,
       });
+      const zoneText = riskLevel === 'red' ? 'Red zone (infected)' : riskLevel === 'yellow' ? 'Yellow zone (surveillance)' : 'Green zone (free)';
+      poly.bindTooltip(
+        `${b.name} · ${populationColor ? `${heatMetric?.totalSwine ?? 0} heads` : zoneText}${openIncidents ? ` · ⚠ ${openIncidents} open incident${openIncidents === 1 ? '' : 's'}` : ''}`,
+        { sticky: true, direction: 'top' },
+      );
 
       poly.on('click', (event: L.LeafletMouseEvent) => {
         L.DomEvent.stopPropagation(event);
@@ -710,7 +742,7 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
       mapInstanceRef.current?.fitBounds(scopedBounds, { padding: [24, 24], maxZoom: 16 });
     }
     if (!scopedBarangay) lastFittedScopeRef.current = '';
-  }, [showBoundaries, showLabels, boundaryOpacity, authorizedBarangayName, allBarangayMetrics, heatmapBarangayMetrics, handleBarangayClick, selectedBarangay, selectedBarangayFilter, showHeatmap, heatmapMode]);
+  }, [showBoundaries, showLabels, boundaryOpacity, authorizedBarangayName, allBarangayMetrics, heatmapBarangayMetrics, handleBarangayClick, selectedBarangay, selectedBarangayFilter, showHeatmap, heatmapMode, openIncidentsByBarangay]);
 
   // 3. Kernel-density heatmap (canvas), the technique used by Google Maps / Mapbox heatmaps.
   useEffect(() => {
@@ -1526,13 +1558,16 @@ const LeafletGisMap: React.FC<LeafletGisMapProps> = ({
                 <span>Registered Farmer Location</span>
               </div>
               <div className="pt-1 border-t border-stone-800">
-                <span className="text-[10px] text-stone-400 block mb-1 font-semibold">ASF BIOSAFETY ZONES:</span>
+                <span className="text-[10px] text-stone-400 block mb-1 font-semibold">ASF BIOSAFETY ZONES (from Barangay Biosecurity):</span>
                 <div className="grid grid-cols-2 gap-1 text-[10px]">
-                  <span className="flex items-center gap-1 text-red-400">🔴 Red (Infected)</span>
-                  <span className="flex items-center gap-1 text-purple-400">🟣 Pink (Buffer)</span>
-                  <span className="flex items-center gap-1 text-yellow-400">🟡 Yellow (Surv.)</span>
-                  <span className="flex items-center gap-1 text-emerald-400">🟢 Green (Free)</span>
+                  <span className="flex items-center gap-1 text-red-400">🔴 Red (Infected) · {allBarangayMetrics.filter(m => m.riskLevel === 'red').length}</span>
+                  <span className="flex items-center gap-1 text-yellow-400">🟡 Yellow (Surv.) · {allBarangayMetrics.filter(m => m.riskLevel === 'yellow').length}</span>
+                  <span className="flex items-center gap-1 text-emerald-400">🟢 Green (Free) · {allBarangayMetrics.filter(m => m.riskLevel === 'green').length}</span>
+                  <span className="flex items-center gap-1 text-red-300">┅ Open incidents · {[...openIncidentsByBarangay.values()].reduce((sum, count) => sum + count, 0)}</span>
                 </div>
+                {showHeatmap && heatmapMode === 'swine_density' && (
+                  <p className="mt-1 text-[10px] text-sky-300">Barangay fill shows swine density (light → dark blue), not ASF zones.</p>
+                )}
               </div>
 
               {showHeatmap && (

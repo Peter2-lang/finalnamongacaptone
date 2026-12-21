@@ -3,14 +3,15 @@ import { HINUNANGAN_BARANGAYS } from '../data/barangays';
 
 /**
  * FARM SCALE CLASSIFICATION RULES
- * Standardized for Municipality of Hinunangan
- * - Backyard Farm: 1 to 20 heads (Under Municipal Ordinance No. 2025-59)
- * - Commercial Medium: 21 to 100 heads
- * - Commercial Large: 101+ heads
+ * Municipal Ordinance No. 2025-59, Section 9 (locational standards for piggery farms):
+ * - Backyard: 1 sow and 10 heads and below
+ * - Commercial – Medium: 2 sows and 11–20 heads
+ * - Commercial – Large: more than 2 sows and more than 20 heads
+ * Heads include weanlings, growers and finishers. The registry classifies by head count.
  */
 export const FARM_SCALE_RULES = {
-  BACKYARD_MAX_HEADS: 20,
-  COMMERCIAL_MEDIUM_MAX_HEADS: 100,
+  BACKYARD_MAX_HEADS: 10,
+  COMMERCIAL_MEDIUM_MAX_HEADS: 20,
 } as const;
 
 /**
@@ -268,10 +269,10 @@ export function getEstimatedWeightRange(ageDays: number): string {
 }
 
 /**
- * Classifies Farm Scale based on total heads count / pen capacity
- * - BACKYARD: 1 to 20 heads
- * - COMMERCIAL_MEDIUM: 21 to 100 heads
- * - COMMERCIAL_LARGE: 101+ heads
+ * Classifies Farm Scale based on total heads count / pen capacity (MO 2025-59, Section 9)
+ * - BACKYARD: 1 to 10 heads
+ * - COMMERCIAL_MEDIUM: 11 to 20 heads
+ * - COMMERCIAL_LARGE: 21+ heads
  */
 export function classifyFarmScale(headsCountOrCapacity: number | string | undefined | null): FarmScale {
   const count = Math.max(1, Number(headsCountOrCapacity) || 1);
@@ -290,13 +291,13 @@ export function classifyFarmScale(headsCountOrCapacity: number | string | undefi
 export function getFarmScaleLabel(scale: FarmScale): string {
   switch (scale) {
     case 'BACKYARD':
-      return 'Backyard (1–20 heads)';
+      return 'Backyard (1–10 heads)';
     case 'COMMERCIAL_MEDIUM':
-      return 'Commercial Medium (21–100 heads)';
+      return 'Commercial Medium (11–20 heads)';
     case 'COMMERCIAL_LARGE':
-      return 'Commercial Large (101+ heads)';
+      return 'Commercial Large (21+ heads)';
     default:
-      return 'Backyard (1–20 heads)';
+      return 'Backyard (1–10 heads)';
   }
 }
 

@@ -121,16 +121,14 @@ assert(getEstimatedWeightRange(180) === '60–100+ kg', '180 days -> 60–100+ k
 
 // 4. Farm Scale Auto-Classification Tests
 console.log('\n[4] Farm Scale Auto-Classification');
-assert(FARM_SCALE_RULES.BACKYARD_MAX_HEADS === 20, 'Backyard max heads is 20');
-assert(FARM_SCALE_RULES.COMMERCIAL_MEDIUM_MAX_HEADS === 100, 'Commercial medium max heads is 100');
+assert(FARM_SCALE_RULES.BACKYARD_MAX_HEADS === 10, 'Backyard max heads is 10 (MO 2025-59)');
+assert(FARM_SCALE_RULES.COMMERCIAL_MEDIUM_MAX_HEADS === 20, 'Commercial medium max heads is 20 (MO 2025-59)');
 
 assert(classifyFarmScale(1) === 'BACKYARD', '1 head -> BACKYARD');
 assert(classifyFarmScale(10) === 'BACKYARD', '10 heads -> BACKYARD');
-assert(classifyFarmScale(20) === 'BACKYARD', '20 heads -> BACKYARD');
-assert(classifyFarmScale(21) === 'COMMERCIAL_MEDIUM', '21 heads -> COMMERCIAL_MEDIUM');
-assert(classifyFarmScale(50) === 'COMMERCIAL_MEDIUM', '50 heads -> COMMERCIAL_MEDIUM');
-assert(classifyFarmScale(100) === 'COMMERCIAL_MEDIUM', '100 heads -> COMMERCIAL_MEDIUM');
-assert(classifyFarmScale(101) === 'COMMERCIAL_LARGE', '101 heads -> COMMERCIAL_LARGE');
+assert(classifyFarmScale(11) === 'COMMERCIAL_MEDIUM', '11 heads -> COMMERCIAL_MEDIUM');
+assert(classifyFarmScale(20) === 'COMMERCIAL_MEDIUM', '20 heads -> COMMERCIAL_MEDIUM');
+assert(classifyFarmScale(21) === 'COMMERCIAL_LARGE', '21 heads -> COMMERCIAL_LARGE');
 assert(classifyFarmScale(500) === 'COMMERCIAL_LARGE', '500 heads -> COMMERCIAL_LARGE');
 
 assert(getFarmScaleLabel('BACKYARD').includes('Backyard'), 'Correct label for BACKYARD');

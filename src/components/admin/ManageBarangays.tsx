@@ -279,16 +279,11 @@ export const ManageBarangays: React.FC<ManageBarangaysProps> = ({ barangays, onR
             </div>
 
             <div>
-              <label className="block font-bold text-stone-700 mb-1">ASF Zone Classification</label>
-              <select
-                value={riskLevel}
-                onChange={e => setRiskLevel(e.target.value as any)}
-                className="w-full px-3 py-2.5 rounded-xl border border-stone-300 bg-white font-bold"
-              >
-                <option value="green">🟢 Green Zone (Free & Certified Safe)</option>
-                <option value="yellow">🟡 Yellow Zone (Surveillance / Buffer Area)</option>
-                <option value="red">🔴 Red Zone (Infected / Movement Restricted)</option>
-              </select>
+              <label className="block font-bold text-stone-700 mb-1">ASF Zone Classification <span className="ml-1 text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">Automatic</span></label>
+              <div className={`w-full px-3 py-2.5 rounded-xl border font-bold ${riskLevel === 'red' ? 'bg-red-50 border-red-200 text-red-800' : riskLevel === 'yellow' ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800'}`}>
+                {riskLevel === 'red' ? '🔴 Red Zone (Infected)' : riskLevel === 'yellow' ? '🟡 Yellow Zone (Buffer / Surveillance)' : '🟢 Green Zone (Free)'}
+              </div>
+              <p className="text-[10px] text-stone-500 mt-1">{isEditing?.asfZoneReason || 'Set automatically from ASF cases in Barangay Biosecurity and swine records.'}</p>
             </div>
 
             <div>

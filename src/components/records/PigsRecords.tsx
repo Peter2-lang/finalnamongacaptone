@@ -701,6 +701,23 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
     setVisibleColumnIds({});
   };
 
+  // Farm scale follows MO 2025-59 from the farm's real head count: the larger of the recorded pen
+  // capacity and the active swine registered to the same farmer (stored labels may predate the rules).
+  const activeHeadsByFarmer = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const record of swineList) {
+      if (record.isArchived || ['sold', 'deceased'].includes(String(record.status || '').toLowerCase())) continue;
+      const key = record.farmerId || `${(record.farmerName || '').trim().toLowerCase()}|${(record.barangay || '').toLowerCase()}`;
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return counts;
+  }, [swineList]);
+  const farmScaleFor = useCallback((record: SwineRecord) => {
+    const key = record.farmerId || `${(record.farmerName || '').trim().toLowerCase()}|${(record.barangay || '').toLowerCase()}`;
+    const heads = Math.max(Number(record.penCapacity) || 0, activeHeadsByFarmer.get(key) || 0);
+    return heads > 0 ? classifyFarmScale(heads) : (record.farmScale || classifyFarmScale(1));
+  }, [activeHeadsByFarmer]);
+
   // Pre-calculate derived fields for every swine record to ensure reactive accuracy
   const enhancedSwineList = useMemo<EnhancedSwineRecord[]>(() => {
     return swineList.map(s => {
@@ -711,7 +728,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
       const safeMonths = age.isValid ? age.totalMonths : (s.ageMonths || 0);
       const estimatedWeightRange = getEstimatedWeightRange(safeDays);
       const actualWeight = s.actualWeightKg !== undefined && s.actualWeightKg !== null ? s.actualWeightKg : (s.weightKg || null);
-      const currentFarmScale = s.farmScale || classifyFarmScale(s.penCapacity || (s.farmType === 'commercial' ? 50 : 5));
+      const currentFarmScale = farmScaleFor(s);
       const currentAsfZone = getBarangayASFZone(s.barangay, barangays);
       const hasBiosecurityWarning = shouldShowASFWarning(s.swineType, currentAsfZone);
       const isReadyToSell = s.readyToSell || s.status === 'ready_to_sell';
@@ -736,7 +753,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
         computedIsReady: isReadyToSell,
       };
     });
-  }, [swineList, barangays]);
+  }, [swineList, barangays, farmScaleFor]);
 
   // Filtering
   const filtered = useMemo<EnhancedSwineRecord[]>(() => {
@@ -3488,10 +3505,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                       <Lock className="w-4 h-4 text-emerald-400" />
                       {viewingRecord.pigIdTag || viewingRecord.earTagNo}
                     </span>
-                    {getFarmScaleBadge(
-                      viewingRecord.farmScale ||
-                        classifyFarmScale(viewingRecord.penCapacity || (viewingRecord.farmType === 'commercial' ? 50 : 5))
-                    )}
+                    {getFarmScaleBadge(farmScaleFor(viewingRecord))}
                     {getAsfZoneBadge(getBarangayASFZone(viewingRecord.barangay, barangays))}
                     <span className="bg-emerald-800 text-emerald-100 px-2 py-0.5 rounded-full text-[10px] font-bold">
                       {viewingRecord.readyToSell ? 'READY FOR SALE' : viewingRecord.status.toUpperCase()}
@@ -4100,7 +4114,7 @@ export const PigsRecords: React.FC<PigsRecordsProps> = ({
                 <div>
                   <span className="text-[10px] text-stone-500 font-bold block uppercase"><InterfaceText source="Farm Classification" /></span>
                   <span className="font-bold text-stone-900 block mt-0.5">
-                    {printSingleRecord.farmScale || classifyFarmScale(printSingleRecord.penCapacity || (printSingleRecord.farmType === 'commercial' ? 50 : 5))}
+                    {farmScaleFor(printSingleRecord)}
                   </span>
                 </div>
 
