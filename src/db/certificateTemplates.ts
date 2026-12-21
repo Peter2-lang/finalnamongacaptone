@@ -293,6 +293,8 @@ async function upsertTemplate(
   const sourceDocument = isFocal ? previousSnapshot.sourceDocument : template.sourceDocument;
   const snapshot = {
     ...template,
+    // A focal person's certificate always carries their own barangay's name.
+    ...(isFocal ? { header: { ...template.header, barangayText: `BARANGAY ${scope.assignedBarangay.trim().toUpperCase()}` } } : {}),
     reviewStatus,
     isActive: reviewStatus === 'draft' ? false : isActive,
     sourceDocument: sourceDocument

@@ -307,6 +307,12 @@ export const CertificateTemplateEditor: React.FC<CertificateTemplateEditorProps>
   const [isReusing, setIsReusing] = useState(false);
   const defaultTpl = initialTemplate || createBlankTemplate(isFocalPerson ? assignedBarangay : 'All');
   const [template, setTemplate] = useState<CertificateTemplate>(() => JSON.parse(JSON.stringify(defaultTpl)));
+  // A focal person's certificates always carry their own barangay's name (the server enforces it too).
+  const fixedBarangayText = isFocalPerson && assignedBarangay ? `BARANGAY ${assignedBarangay.trim().toUpperCase()}` : '';
+  useEffect(() => {
+    if (!fixedBarangayText || template.header?.barangayText === fixedBarangayText) return;
+    setTemplate(current => ({ ...current, header: { ...current.header, barangayText: fixedBarangayText } }));
+  }, [fixedBarangayText, template.header?.barangayText]);
   const [activeSection, setActiveSection] = useState<
     'info' | 'header_logos' | 'body' | 'signatories' | 'watermark' | 'receipt'
   >('header_logos');
@@ -1678,17 +1684,20 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-bold text-stone-700 mb-0.5">Barangay Name in Header</label>
+                    <label htmlFor="template-barangay-text" className="block text-[11px] font-bold text-stone-700 mb-0.5">Barangay Name in Header</label>
                     <input
+                      id="template-barangay-text"
                       type="text"
-                      value={template.header.barangayText}
+                      value={fixedBarangayText || template.header.barangayText}
+                      readOnly={Boolean(fixedBarangayText)}
+                      title={fixedBarangayText ? 'Set from your assigned barangay' : undefined}
                       onChange={e =>
                         setTemplate({
                           ...template,
                           header: { ...template.header, barangayText: e.target.value },
                         })
                       }
-                      className="w-full px-2.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-semibold text-slate-900"
+                      className="w-full px-2.5 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-semibold text-slate-900 read-only:cursor-not-allowed read-only:bg-stone-100 read-only:text-stone-600"
                     />
                   </div>
 

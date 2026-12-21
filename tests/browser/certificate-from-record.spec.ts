@@ -175,8 +175,13 @@ test('a focal person sees only their barangay and can edit its certificate and l
   await page.screenshot({ path: 'test-results/certificate-focal.png' });
 
   await page.getByRole('button', { name: 'Edit Layout / Logos' }).click();
+  const headerName = page.getByLabel('Barangay Name in Header');
+  await expect(headerName).toHaveValue('BARANGAY AMBACON');
+  await expect(headerName).not.toBeEditable();
+  await page.screenshot({ path: 'test-results/certificate-focal-editor.png' });
   await uploadSealAndSave(page);
   expect(saved).toHaveLength(1);
+  expect(saved[0].header.barangayText).toBe('BARANGAY AMBACON');
   expect(saved[0]).toMatchObject({ barangay: 'Ambacon', basedOnTemplateId: 'tpl-canipaan' });
   expect(saved[0].id).not.toBe('tpl-canipaan');
   expect(saved[0].logos[0]).toMatchObject({ type: 'barangay' });
@@ -195,6 +200,7 @@ test('an administrator editing a filtered preview saves a copy for that barangay
   await page.goto('/certificate');
   await page.getByRole('combobox', { name: 'Filter templates by barangay' }).selectOption('Ambacon');
   await page.getByRole('button', { name: 'Edit Layout / Logos' }).click();
+  await expect(page.getByLabel('Barangay Name in Header')).toBeEditable();
   await uploadSealAndSave(page);
   expect(saved[0]).toMatchObject({ barangay: 'Ambacon', basedOnTemplateId: 'tpl-canipaan' });
   expect(saved[0].id).not.toBe('tpl-canipaan');
