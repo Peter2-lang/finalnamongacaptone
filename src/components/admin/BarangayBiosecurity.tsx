@@ -30,6 +30,8 @@ import { biosecurityApi } from '../../services/api';
 import { printDocument } from '../../utils/printUtils';
 import { checklistScore, latestAudit, summarizeBarangay, CHECKLIST_ITEMS } from '../../utils/biosecuritySummary';
 import { InfoHint } from '../common/InfoHint';
+import { computeAsfZones, ASF_RECOVERY_DAYS, type AsfZoneResult } from '../../utils/asfZoning';
+import { BARANGAY_NEIGHBORS } from '../../data/barangayNeighbors';
 
 interface BarangayBiosecurityProps {
   barangays: Barangay[];
@@ -41,8 +43,10 @@ interface BarangayBiosecurityProps {
   swineList?: SwineRecord[];
 }
 
+const ZONE_RANK: Record<RiskLevel, number> = { green: 0, yellow: 1, red: 2 };
+
 export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
-  barangays,
+  barangays: sourceBarangays,
   currentUser,
   currentRole,
   onRefresh,
@@ -85,7 +89,7 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
 
   // Form states for New / Edit Audit
   const [auditForm, setAuditForm] = useState<Partial<BarangayBiosecurityAudit>>({
-    barangay: barangays[0]?.name || 'Poblacion',
+    barangay: sourceBarangays[0]?.name || 'Poblacion',
     auditDate: new Date().toISOString().split('T')[0],
     auditorName: currentUser?.name || '',
     // Nothing is pre-ticked: the inspector ticks only what was observed on site.
@@ -99,14 +103,14 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
     visitorLogCompliance: false,
     waterChlorination: false,
     perimeterFencingAudit: false,
-    asfZone: barangays[0]?.riskLevel || 'green',
+    asfZone: sourceBarangays[0]?.riskLevel || 'green',
     status: 'critical',
     notes: '',
   });
 
   // Form state for New Incident
   const [incidentForm, setIncidentForm] = useState<Partial<BiosecurityIncident>>({
-    barangay: barangays[0]?.name || 'Poblacion',
+    barangay: sourceBarangays[0]?.name || 'Poblacion',
     reportDate: new Date().toISOString().split('T')[0],
     type: 'suspected_symptoms',
     severity: 'medium',
@@ -237,8 +241,25 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
   );
   useEffect(() => {
     if (!swineList) setCachedSwineRecords(storageService.getSwineRecords());
-  }, [barangays, swineList]);
+  }, [sourceBarangays, swineList]);
   const allSwineRecords = swineList ?? cachedSwineRecords;
+
+  // ASF zones are computed from cases (utils/asfZoning.ts): confirmed case -> red, bordering
+  // barangays -> yellow, the rest green. The server computes the same; the stricter of the two is
+  // kept so a case logged here shows at once, before the next refresh.
+  const zoneResults = useMemo(
+    () => computeAsfZones(sourceBarangays.map(b => b.name), allSwineRecords, incidents, BARANGAY_NEIGHBORS),
+    [sourceBarangays, allSwineRecords, incidents],
+  );
+  const barangays = useMemo(() => sourceBarangays.map(b => {
+    const local = zoneResults.get(b.name);
+    const server: RiskLevel = (['green', 'yellow', 'red'] as const).includes(b.riskLevel) ? b.riskLevel : 'green';
+    if (local && ZONE_RANK[local.zone] >= ZONE_RANK[server]) {
+      return { ...b, riskLevel: local.zone, asfZoneReason: local.reason, asfZoneNearRed: local.nearRedBarangays, asfRecoveryUntil: local.recoveryUntil ?? null };
+    }
+    return { ...b, riskLevel: server, asfZoneReason: b.asfZoneReason || 'From the registry server' };
+  }), [sourceBarangays, zoneResults]);
+  const zoneReasonFor = (b: Barangay) => b.asfZoneReason || (zoneResults.get(b.name) as AsfZoneResult | undefined)?.reason || '';
 
   // Role-based barangay visibility:
   // Admin & Super Admin: All municipal barangays
@@ -576,7 +597,7 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
         </div>
 
         {/* Quick Stats Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-6 pt-6 border-t border-emerald-800/80 text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mt-6 pt-6 border-t border-emerald-800/80 text-xs">
           <div className="bg-emerald-950/50 p-3 rounded-2xl border border-emerald-800/50">
             <span className="text-emerald-300 font-medium block">Total Barangays</span>
             <span className="text-xl font-black text-white mt-1 block">{barangays.length}</span>
@@ -588,9 +609,14 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
             <span className="text-[10px] text-emerald-400/80">ASF-free status</span>
           </div>
           <div className="bg-emerald-950/50 p-3 rounded-2xl border border-emerald-800/50">
-            <span className="text-amber-300 font-medium block">Yellow Buffer Zone</span>
+            <span className="text-amber-300 font-medium block">Yellow Zone (Buffer)</span>
             <span className="text-xl font-black text-amber-300 mt-1 block">{yellowCount}</span>
-            <span className="text-[10px] text-amber-300/80">Monitoring zone</span>
+            <span className="text-[10px] text-amber-300/80">Borders a case / suspected</span>
+          </div>
+          <div className="bg-emerald-950/50 p-3 rounded-2xl border border-emerald-800/50">
+            <span className="text-red-300 font-medium block">Red Zone (Infected)</span>
+            <span className="text-xl font-black text-red-400 mt-1 block">{redCount}</span>
+            <span className="text-[10px] text-red-300/80">Confirmed ASF case</span>
           </div>
           <div className="bg-emerald-950/50 p-3 rounded-2xl border border-emerald-800/50">
             <span className="text-emerald-300 font-medium block">Level 3 Certified</span>
@@ -604,6 +630,34 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
           </div>
         </div>
       </div>
+
+      {/* ASF Zone Guide (legend) */}
+      <details className="bg-white rounded-2xl border border-stone-200 shadow-xs group" open>
+        <summary className="cursor-pointer list-none px-4 py-3 flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2 font-black text-sm text-stone-900">
+            <Shield className="w-4 h-4 text-emerald-700" /> ASF Zone Guide — how the colours are set
+          </span>
+          <span className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">Automatic</span>
+        </summary>
+        <div className="px-4 pb-4 grid gap-3 md:grid-cols-3 text-xs">
+          <div className="rounded-xl border border-red-200 bg-red-50 p-3">
+            <p className="font-black text-red-800 flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-red-600" /> RED — Infected</p>
+            <p className="mt-1 text-red-900">The barangay has a <strong>confirmed ASF case</strong>: a swine record set to “ASF positive” or a “Confirmed ASF case” incident. It stays red for <strong>{ASF_RECOVERY_DAYS} days</strong> after the case is resolved (recovery: cleaning 30 + downtime 20 + sentinel 40 days).</p>
+            <p className="mt-1 text-[10px] text-red-800/80">Movement out of the barangay is stopped; ready-to-sell swine cannot be shipped. PO 2023-144 Sec. 6.3.1, 10.1</p>
+          </div>
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
+            <p className="font-black text-amber-800 flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-amber-500" /> YELLOW — Buffer / Surveillance</p>
+            <p className="mt-1 text-amber-900">The barangay <strong>borders a red barangay</strong> (inside the 1 km quarantine area), or has a <strong>suspected ASF case</strong> (swine marked “Suspected ASF” or an open “Suspected ASF” incident).</p>
+            <p className="mt-1 text-[10px] text-amber-800/80">Active surveillance every 30 days; movement only with a veterinary health certificate.</p>
+          </div>
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+            <p className="font-black text-emerald-800 flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-emerald-600" /> GREEN — Free</p>
+            <p className="mt-1 text-emerald-900">No confirmed or suspected ASF case in the barangay or in any bordering barangay.</p>
+            <p className="mt-1 text-[10px] text-emerald-800/80">Normal movement with regular biosecurity audits.</p>
+          </div>
+          <p className="md:col-span-3 text-[11px] text-stone-500">Zones update by themselves when a case is logged, a swine record’s status changes, or an incident is resolved. They are not typed by hand, so the GIS map, records and certificates always show the same zone.</p>
+        </div>
+      </details>
 
       {/* Navigation Subtabs & Filter Bar */}
       <div className="bg-white p-4 rounded-2xl border border-stone-200 shadow-xs space-y-4">
@@ -771,6 +825,7 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
                       <span>{selectedBarangay.riskLevel}{" "}<InterfaceText source="Zone" /></span>
                     </span>
                   </div>
+                  <p className="text-xs text-stone-600"><strong>Why:</strong> {zoneReasonFor(selectedBarangay)}</p>
                   <p className="text-xs text-stone-500 flex items-center gap-2">
                     <span>Focal Person: <strong className="text-stone-800">{selectedBarangay.focalPersonName || translateInterfaceText("Municipal Office")}</strong></span>
                   </p>
@@ -1083,7 +1138,7 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
                                   : 'bg-red-600'
                               }`}
                             />
-                            <span>{b.riskLevel}{" "}<InterfaceText source="Zone" /></span>
+                            <span title={zoneReasonFor(b)}>{b.riskLevel}{" "}<InterfaceText source="Zone" /></span>
                           </span>
                         </div>
 
@@ -1166,7 +1221,13 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
                       return (
                         <tr key={row.barangay.id} className="cursor-pointer hover:bg-stone-50" onClick={() => { setSelectedBarangayId(row.barangay.id); setShowAllGrid(false); setActiveSubTab('audits'); }}>
                           <td className="px-2 py-2 font-semibold text-stone-900">{row.barangay.name}</td>
-                          <td className="px-2 py-2 capitalize">{row.barangay.riskLevel}</td>
+                          <td className="px-2 py-2 capitalize" title={zoneReasonFor(row.barangay)}>
+                            <span className={`inline-flex items-center gap-1.5 font-bold ${row.barangay.riskLevel === 'red' ? 'text-red-700' : row.barangay.riskLevel === 'yellow' ? 'text-amber-700' : 'text-emerald-700'}`}>
+                              <span className={`w-2 h-2 rounded-full ${row.barangay.riskLevel === 'red' ? 'bg-red-600' : row.barangay.riskLevel === 'yellow' ? 'bg-amber-500' : 'bg-emerald-600'}`} />
+                              {row.barangay.riskLevel}
+                            </span>
+                            <span className="block text-[10px] normal-case font-normal text-stone-500">{zoneReasonFor(row.barangay)}</span>
+                          </td>
                           <td className="px-2 py-2">{mark(row.vehicle)}</td>
                           <td className="px-2 py-2">{mark(row.quarantine)}</td>
                           <td className="px-2 py-2">{mark(row.footbath)}</td>
@@ -1244,7 +1305,8 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
                       <button
                         onClick={async () => {
                           try {
-                            const updated = incidents.map(item => item.id === inc.id ? { ...item, resolved: true } : item);
+                            const now = new Date().toISOString();
+                            const updated = incidents.map(item => item.id === inc.id ? { ...item, resolved: true, resolvedAt: now, updatedAt: now } : item);
                             await biosecurityApi.saveIncidents(updated);
                             await refreshBiosecurityData();
                           } catch (error) {
@@ -1517,7 +1579,8 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
                     onChange={e => setIncidentForm({ ...incidentForm, type: e.target.value as any })}
                     className="w-full px-3 py-2 text-xs border border-stone-300 rounded-xl focus:ring-2 focus:ring-amber-600 outline-none bg-white font-medium"
                   >
-                    <option value="suspected_symptoms">Suspected Fever / Loss of Appetite</option>
+                    <option value="confirmed_asf">Confirmed ASF Case (laboratory positive) — sets RED zone</option>
+                    <option value="suspected_symptoms">Suspected ASF: Fever / Loss of Appetite — sets YELLOW</option>
                     <option value="illegal_entry">Illegal Unregistered Swine Entry</option>
                     <option value="swill_violation">Swill Feeding Prohibition Violation</option>
                     <option value="disinfection_failure">Checkpoint Disinfection Failure</option>

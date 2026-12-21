@@ -3,6 +3,8 @@ import { normalizePrintLogos } from '../utils/printLogos.ts';
 import { FarmerSwineError, getRegistrationFarmer, registerFarmerSwine } from '../db/farmerSwineRegistration.ts';
 import { loadRegistryRealtimeCapability } from './registryRealtime.ts';
 import { loadPublicRegistrySummary } from './publicRegistry.ts';
+import { computeAsfZones } from '../utils/asfZoning.ts';
+import { BARANGAY_NEIGHBORS } from '../data/barangayNeighbors.ts';
 import { assistantErrorCode, assistantErrorMessage } from './assistantErrors.ts';
 import { answerAssistant, AssistantDataError, type Generate } from './assistantEngine.ts';
 import type { ASFRegulatoryDocument } from '../types.ts';
@@ -2375,10 +2377,29 @@ export function createApp(options: { assistantGenerate?: Generate } = {}) {
         }
       });
 
-      const enrichedBarangays = barangayResult.rows.map((row: any) => mapBarangayRow(
-        row,
-        countsByBarangay[row.name.toLowerCase()] || { totalSwine: 0, readyToSell: 0, farmers: new Set() }
-      ));
+      // ASF zones are computed from cases, never typed by hand: confirmed case -> red,
+      // bordering barangays -> yellow, the rest green (utils/asfZoning.ts, PO 2023-144).
+      let incidents: any[] = [];
+      try { const stored = await getStoredSystemSetting('biosecurity_incidents'); if (Array.isArray(stored)) incidents = stored; }
+      catch (error) { console.error('[barangays] incidents unavailable for ASF zoning', error); }
+      const zones = computeAsfZones(barangayResult.rows.map((row: any) => row.name), records, incidents, BARANGAY_NEIGHBORS);
+      const enrichedBarangays = barangayResult.rows.map((row: any) => {
+        const base = mapBarangayRow(
+          row,
+          countsByBarangay[row.name.toLowerCase()] || { totalSwine: 0, readyToSell: 0, farmers: new Set() }
+        );
+        const zone = zones.get(row.name);
+        return zone ? {
+          ...base,
+          riskLevel: zone.zone,
+          asfZone: zone.zone.toUpperCase(),
+          asfZoneReason: zone.reason,
+          asfZoneNearRed: zone.nearRedBarangays,
+          asfConfirmedCases: zone.confirmedCases,
+          asfSuspectedCases: zone.suspectedCases,
+          asfRecoveryUntil: zone.recoveryUntil || null,
+        } : base;
+      });
 
       return res.json({
         success: true,

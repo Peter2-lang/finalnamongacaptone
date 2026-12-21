@@ -39,6 +39,12 @@ export interface Barangay {
   latitude: number;
   longitude: number;
   riskLevel: RiskLevel;
+  /** Why the barangay has its ASF zone (computed from cases; see utils/asfZoning.ts). */
+  asfZoneReason?: string;
+  asfZoneNearRed?: string[];
+  asfConfirmedCases?: number;
+  asfSuspectedCases?: number;
+  asfRecoveryUntil?: string | null;
   boundaryPolygon?: [number, number][]; // [latitude, longitude][] polygon coordinates
   boundaryPerimeterKm?: number; // Measured boundary perimeter in kilometers
   boundaryAreaHectares?: number; // Measured enclosed area in hectares
@@ -815,12 +821,14 @@ export interface BiosecurityIncident {
   barangay: string;
   barangayId?: string;
   reportDate: string;
-  type: 'suspected_symptoms' | 'illegal_entry' | 'swill_violation' | 'disinfection_failure' | 'mortality';
+  type: 'confirmed_asf' | 'suspected_symptoms' | 'illegal_entry' | 'swill_violation' | 'disinfection_failure' | 'mortality';
   severity: 'low' | 'medium' | 'high';
   description: string;
   reportedBy: string;
   actionTaken: string;
   resolved: boolean;
+  /** Date the incident was closed; starts the 90-day recovery for a confirmed ASF case. */
+  resolvedAt?: string;
   updatedAt: string;
 }
 
