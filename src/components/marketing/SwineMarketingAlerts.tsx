@@ -28,6 +28,7 @@ import {
 import { downloadCsv } from '../../utils/exportEncoding';
 import { Barangay, MarketingAlert, MarketingAlertType, SwineRecord, UserAccount } from '../../types';
 import { storageService } from '../../services/storageService';
+import { InfoHint } from '../common/InfoHint';
 
 interface SwineMarketingAlertsProps {
   swineList: SwineRecord[];
@@ -160,12 +161,12 @@ export const SwineMarketingAlerts: React.FC<SwineMarketingAlertsProps> = ({
               <TrendingUp className="w-3.5 h-3.5 text-amber-400" />
               <span>Hinunangan Livestock Market Intelligence & Demand Alerts</span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
               Swine Marketing & Liveweight Alerts
             </h1>
-            <p className="text-sm text-amber-100/80 leading-relaxed">
-              Real-time farmgate pricing bulletins, bulk buyer procurement quotas, and slaughterhouse intake schedules connecting Hinunangan hog raisers directly with verified meat traders.
-            </p>
+              <InfoHint className="text-amber-100/80">Real-time farmgate pricing bulletins, bulk buyer procurement quotas, and slaughterhouse intake schedules connecting Hinunangan hog raisers directly with verified meat traders.</InfoHint>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -455,10 +456,10 @@ export const SwineMarketingAlerts: React.FC<SwineMarketingAlertsProps> = ({
           <div className="bg-white rounded-3xl max-w-xl w-full shadow-2xl border border-stone-200 overflow-hidden my-8 animate-in fade-in zoom-in-95">
             <div className="p-5 bg-gradient-to-r from-amber-900 to-stone-900 text-white flex items-center justify-between">
               <div>
-                <h3 className="font-bold text-lg">Post Swine Marketing Alert</h3>
-                <p className="text-xs text-amber-200">
-                  Publish price bulletins or buyer procurement calls to Hinunangan farmers
-                </p>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h3 className="font-bold text-lg">Post Swine Marketing Alert</h3>
+                  <InfoHint className="text-amber-200">Publish price bulletins or buyer procurement calls to Hinunangan farmers</InfoHint>
+                </div>
               </div>
               <button
                 onClick={() => setIsNewAlertModalOpen(false)}

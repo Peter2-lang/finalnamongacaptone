@@ -13,6 +13,7 @@ import {
   Link as LinkIcon,
 } from 'lucide-react';
 import { LandingCmsConfig } from '../../../../types/landingCms';
+import { InfoHint } from '../../../common/InfoHint';
 
 interface BackgroundPhotoTabProps {
   config: LandingCmsConfig;
@@ -335,8 +336,10 @@ export const BackgroundPhotoTab: React.FC<BackgroundPhotoTabProps> = ({
       <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-2xs space-y-4">
         <div className="flex items-center justify-between border-b pb-3 border-stone-100">
           <div>
-            <h3 className="font-bold text-stone-900 text-sm">Responsive Device Backgrounds</h3>
-            <p className="text-[11px] text-stone-400">Optionally provide custom cropped photos for tablet and mobile</p>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h3 className="font-bold text-stone-900 text-sm">Responsive Device Backgrounds</h3>
+              <InfoHint className="text-stone-400">Optionally provide custom cropped photos for tablet and mobile</InfoHint>
+            </div>
           </div>
 
           <label className="flex items-center gap-2 cursor-pointer select-none">

@@ -3,6 +3,7 @@ import { History, Download, Printer, RefreshCw, Search } from 'lucide-react';
 import { fetchActivityLog, type ActivityLogEntry } from '../../services/activityLogApi';
 import { downloadCsv } from '../../utils/exportEncoding';
 import { printDocument } from '../../utils/printUtils';
+import { InfoHint } from '../common/InfoHint';
 
 const ACTION_LABELS: Record<string, string> = {
   create: 'Created', update: 'Updated', delete: 'Deleted', archive: 'Archived', mark_sold: 'Marked sold',
@@ -58,12 +59,12 @@ export const ActivityLog: React.FC = () => {
         <div>
           <div className="flex items-center gap-2">
             <History className="h-5 w-5 text-emerald-700" />
-            <h2 className="text-xl font-bold text-stone-900">Activity Log</h2>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h2 className="text-xl font-bold text-stone-900">Activity Log</h2>
+              <InfoHint className="text-stone-500">Who created, changed, archived, exported or printed registry data, and every sign-in attempt. Entries cannot be edited or deleted.
+            Times are Philippine time.</InfoHint>
+            </div>
           </div>
-          <p className="mt-0.5 max-w-2xl text-xs text-stone-500">
-            Who created, changed, archived, exported or printed registry data, and every sign-in attempt. Entries cannot be edited or deleted.
-            Times are Philippine time.
-          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => void load(false, null)} className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50">

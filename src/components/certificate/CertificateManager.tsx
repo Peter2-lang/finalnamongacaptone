@@ -71,6 +71,7 @@ import { downloadCsv } from '../../utils/exportEncoding';
 import { DocumentExportBar } from './DocumentExportBar';
 import { filterCertificateTemplates } from '../../utils/certificateTemplateFilters';
 import { useCertificateTemplateSync } from '../../hooks/useCertificateTemplateSync';
+import { InfoHint } from '../common/InfoHint';
 
 interface CertificateManagerProps {
   swineList: SwineRecord[];
@@ -1304,12 +1305,12 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
           <div className="space-y-6">
             <div className="flex flex-col justify-between gap-3 px-2 no-print sm:flex-row sm:items-center">
               <div>
-                <h2 className="text-base font-bold tracking-tight text-slate-900">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h2 className="text-base font-bold tracking-tight text-slate-900">
                   Certificate preview
                 </h2>
-                <p className="text-xs text-slate-500">
-                  {activeTemplate?.description || 'Review the official layout, seals, signatories, and certificate details before printing.'}
-                </p>
+                  <InfoHint className="text-slate-500">{activeTemplate?.description || 'Review the official layout, seals, signatories, and certificate details before printing.'}</InfoHint>
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -1392,12 +1393,12 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-stone-100 pb-4">
               <div>
-                <h2 className="text-lg font-black text-slate-900">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h2 className="text-lg font-black text-slate-900">
                   Issued Barangay Certificates Archive
                 </h2>
-                <p className="text-xs text-stone-500">
-                  Official registry of all generated clearances, receipts, and transit permits
-                </p>
+                  <InfoHint className="text-stone-500">Official registry of all generated clearances, receipts, and transit permits</InfoHint>
+                </div>
               </div>
 
               <div className="flex items-center gap-3">
@@ -1567,11 +1568,13 @@ export const CertificateManager: React.FC<CertificateManagerProps> = ({
             filters={
               <div className="space-y-3">
                 <div>
-                  <h2 className="flex items-center gap-2 text-lg font-black text-slate-900">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h2 className="flex items-center gap-2 text-lg font-black text-slate-900">
                     <FileText className="h-5 w-5 text-emerald-600" />
                     <span>Official Certificate Issuance Report</span>
                   </h2>
-                  <p className="text-xs text-stone-500">Filter, choose columns and paper, edit rows, then print or export (PDF, Word, Excel, CSV).</p>
+                    <InfoHint className="text-stone-500">Filter, choose columns and paper, edit rows, then print or export (PDF, Word, Excel, CSV).</InfoHint>
+                  </div>
                 </div>
               {/* Filter Controls Row */}
                 <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4">

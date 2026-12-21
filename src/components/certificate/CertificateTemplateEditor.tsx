@@ -52,6 +52,7 @@ import { ConfirmDialog } from '../common/ConfirmDialog';
 import { useCertificateTemplateSync } from '../../hooks/useCertificateTemplateSync';
 import { CERTIFICATE_FIELD_OPTIONS, extractCertificate } from '../../services/certificateImportService';
 import type { CertificateFieldSuggestion } from '../../services/certificateImportService';
+import { InfoHint } from '../common/InfoHint';
 
 interface CertificateTemplateEditorProps {
   initialTemplate?: CertificateTemplate;
@@ -1043,10 +1044,10 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
             <Building2 className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-base font-black text-white">Certificate Template & Layout Customizer</h2>
-            <p className="hidden text-xs text-slate-400 2xl:block">
-              Configure dynamic seals, horizontal signature lines, body paragraphs, and watermark per Barangay
-            </p>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h2 className="text-base font-black text-white">Certificate Template & Layout Customizer</h2>
+              <InfoHint className="text-slate-400">Configure dynamic seals, horizontal signature lines, body paragraphs, and watermark per Barangay</InfoHint>
+            </div>
           </div>
         </div>
 
@@ -1309,8 +1310,10 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
           {activeSection === 'info' && (
             <div className="bg-white rounded-2xl border border-stone-200 shadow-xs p-5 space-y-4 animate-in fade-in duration-150">
               <div className="border-b border-stone-100 pb-3">
-                <h3 className="text-sm font-black text-slate-900">1. Document Information</h3>
-                <p className="text-xs text-stone-500">Configure template identity, barangay scope, and typography</p>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h3 className="text-sm font-black text-slate-900">1. Document Information</h3>
+                  <InfoHint className="text-stone-500">Configure template identity, barangay scope, and typography</InfoHint>
+                </div>
               </div>
 
               {template.reviewStatus === 'draft' && (
@@ -1519,10 +1522,10 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
             <div className="bg-white rounded-2xl border border-stone-200 shadow-xs p-5 space-y-5 animate-in fade-in duration-150">
               <div className="flex items-center justify-between border-b border-stone-100 pb-3">
                 <div>
-                  <h3 className="text-sm font-black text-slate-900">2. Header & Logos</h3>
-                  <p className="text-xs text-stone-500">
-                    Add, remove, change, and assign official logos to LEFT, CENTER, or RIGHT positions
-                  </p>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h3 className="text-sm font-black text-slate-900">2. Header & Logos</h3>
+                    <InfoHint className="text-stone-500">Add, remove, change, and assign official logos to LEFT, CENTER, or RIGHT positions</InfoHint>
+                  </div>
                 </div>
 
                 <button
@@ -1788,17 +1791,19 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
           {activeSection === 'body' && (
             <div className="bg-white rounded-2xl border border-stone-200 shadow-xs p-5 space-y-4 animate-in fade-in duration-150">
               <div className="border-b border-stone-100 pb-3">
-                <h3 className="text-sm font-black text-slate-900">3. Certificate Body</h3>
-                <p className="text-xs text-stone-500">
-                  Write the official body text in English, Bisaya, or Filipino with dynamic placeholders
-                </p>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h3 className="text-sm font-black text-slate-900">3. Certificate Body</h3>
+                  <InfoHint className="text-stone-500">Write the official body text in English, Bisaya, or Filipino with dynamic placeholders</InfoHint>
+                </div>
               </div>
 
               <div className="space-y-3 rounded-xl border border-stone-200 bg-stone-50 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h4 className="text-xs font-black text-slate-800">Template field mappings</h4>
-                    <p className="text-[10px] text-stone-500">Select registry-backed values, edit labels/defaults, and mark required fields.</p>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <h4 className="text-xs font-black text-slate-800">Template field mappings</h4>
+                      <InfoHint className="text-stone-500">Select registry-backed values, edit labels/defaults, and mark required fields.</InfoHint>
+                    </div>
                   </div>
                   <div className="flex gap-2">
                     <input
@@ -1929,10 +1934,10 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
             <div className="bg-white rounded-2xl border border-stone-200 shadow-xs p-5 space-y-4 animate-in fade-in duration-150">
               <div className="flex items-center justify-between border-b border-stone-100 pb-3">
                 <div>
-                  <h3 className="text-sm font-black text-slate-900">4. Official Signatories</h3>
-                  <p className="text-xs text-stone-500">
-                    Customize names, designations, clear horizontal signature lines, and digital signatures
-                  </p>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h3 className="text-sm font-black text-slate-900">4. Official Signatories</h3>
+                    <InfoHint className="text-stone-500">Customize names, designations, clear horizontal signature lines, and digital signatures</InfoHint>
+                  </div>
                 </div>
 
                 <button
@@ -2144,10 +2149,10 @@ Issued this {{date_issued}} at Barangay {{barangay}}, Hinunangan, Southern Leyte
           {activeSection === 'watermark' && (
             <div className="bg-white rounded-2xl border border-stone-200 shadow-xs p-5 space-y-4 animate-in fade-in duration-150">
               <div className="border-b border-stone-100 pb-3">
-                <h3 className="text-sm font-black text-slate-900">5. Background Logo / Watermark</h3>
-                <p className="text-xs text-stone-500">
-                  Enable subtle background watermark visible behind certificate text
-                </p>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h3 className="text-sm font-black text-slate-900">5. Background Logo / Watermark</h3>
+                  <InfoHint className="text-stone-500">Enable subtle background watermark visible behind certificate text</InfoHint>
+                </div>
               </div>
 
               <div className="flex items-center justify-between p-3 bg-slate-50 border border-stone-200 rounded-xl">

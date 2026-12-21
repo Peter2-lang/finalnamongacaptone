@@ -30,6 +30,7 @@ import {
   calculatePolygonAreaHectares,
   generateDefaultBoundary,
 } from '../../utils/gisMeasure';
+import { InfoHint } from '../common/InfoHint';
 
 interface ManageBarangaysProps {
   barangays: Barangay[];
@@ -197,11 +198,11 @@ export const ManageBarangays: React.FC<ManageBarangaysProps> = ({ barangays, onR
         <div>
           <div className="flex items-center gap-2">
             <MapPin className="w-5 h-5 text-emerald-700" />
-            <h2 className="text-xl font-bold text-stone-900">Manage Hinunangan Barangays</h2>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h2 className="text-xl font-bold text-stone-900">Manage Hinunangan Barangays</h2>
+              <InfoHint className="text-stone-500">Configure all 40 barangay jurisdictions, measure GIS boundaries & agricultural land area, and assign extension workers.</InfoHint>
+            </div>
           </div>
-          <p className="text-xs text-stone-500 mt-0.5">
-            Configure all 40 barangay jurisdictions, measure GIS boundaries & agricultural land area, and assign extension workers.
-          </p>
         </div>
 
         <button
@@ -221,13 +222,13 @@ export const ManageBarangays: React.FC<ManageBarangaysProps> = ({ barangays, onR
                 <span className="bg-emerald-100 text-emerald-900 font-bold px-2 py-0.5 rounded text-[11px] uppercase tracking-wide">
                   GIS Boundary Surveyor
                 </span>
-                <h3 className="font-black text-base text-stone-900">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h3 className="font-black text-base text-stone-900">
                   {isAddingNew ? 'Add New Hinunangan Barangay' : `Edit Barangay: ${isEditing?.name}`}
                 </h3>
+                  <InfoHint className="text-stone-500">Pinpoint the Barangay Hall and plot boundary perimeter coordinates to measure enclosed land area.</InfoHint>
+                </div>
               </div>
-              <p className="text-[11px] text-stone-500 mt-0.5">
-                Pinpoint the Barangay Hall and plot boundary perimeter coordinates to measure enclosed land area.
-              </p>
             </div>
             <button
               type="button"
@@ -317,13 +318,13 @@ export const ManageBarangays: React.FC<ManageBarangaysProps> = ({ barangays, onR
           <div className="pt-2 border-t border-stone-100 space-y-3">
             <div className="flex items-center justify-between">
               <div>
-                <h4 className="text-sm font-black text-stone-900 flex items-center gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h4 className="text-sm font-black text-stone-900 flex items-center gap-2">
                   <Layers className="w-4 h-4 text-emerald-700" />
                   Live GIS Map: Measure Boundaries & Agricultural Area
                 </h4>
-                <p className="text-[11px] text-stone-500">
-                  Click on the satellite or street map to plot vertices along the boundary perimeter. Drag vertices to calibrate.
-                </p>
+                  <InfoHint className="text-stone-500">Click on the satellite or street map to plot vertices along the boundary perimeter. Drag vertices to calibrate.</InfoHint>
+                </div>
               </div>
             </div>
 

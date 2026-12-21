@@ -12,6 +12,7 @@ import {
   GripVertical,
 } from 'lucide-react';
 import { LandingCmsConfig, LandingSectionItem } from '../../../../types/landingCms';
+import { InfoHint } from '../../../common/InfoHint';
 
 interface PageBuilderTabProps {
   config: LandingCmsConfig;
@@ -72,12 +73,12 @@ export const PageBuilderTab: React.FC<PageBuilderTabProps> = ({ config, onChange
       <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-2xs space-y-2">
         <div className="flex items-center gap-2">
           <Layers className="w-4 h-4 text-emerald-700" />
-          <h3 className="font-bold text-stone-900 text-sm">Visual Page Builder & Section Hierarchy</h3>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <h3 className="font-bold text-stone-900 text-sm">Visual Page Builder & Section Hierarchy</h3>
+            <InfoHint className="text-stone-500">Reorder page blocks with up/down controls, toggle section visibility, adjust vertical container spacing,
+          and define custom content sections for agricultural advisories.</InfoHint>
+          </div>
         </div>
-        <p className="text-stone-500 leading-relaxed text-xs">
-          Reorder page blocks with up/down controls, toggle section visibility, adjust vertical container spacing,
-          and define custom content sections for agricultural advisories.
-        </p>
       </div>
 
       {/* Sections List */}

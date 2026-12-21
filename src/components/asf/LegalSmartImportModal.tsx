@@ -47,6 +47,7 @@ import {
 } from '../../types/legalImport';
 import { LegalDocumentParserService } from '../../services/legalDocumentParserService';
 import { storageService } from '../../services/storageService';
+import { InfoHint } from '../common/InfoHint';
 
 interface LegalSmartImportModalProps {
   isOpen: boolean;
@@ -289,10 +290,10 @@ export const LegalSmartImportModal: React.FC<LegalSmartImportModalProps> = ({
               <Sparkles className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <h2 id="smart-legal-import-title" className="text-sm font-bold sm:text-lg">Smart Legal Document Import System</h2>
-              <p className="text-xs text-emerald-200/90">
-                AI & OCR Powered Recognition, Automatic Hierarchy & Classification Engine
-              </p>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2 id="smart-legal-import-title" className="text-sm font-bold sm:text-lg">Smart Legal Document Import System</h2>
+                <InfoHint className="text-emerald-200/90">AI & OCR Powered Recognition, Automatic Hierarchy & Classification Engine</InfoHint>
+              </div>
             </div>
           </div>
           <button
@@ -331,12 +332,12 @@ export const LegalSmartImportModal: React.FC<LegalSmartImportModalProps> = ({
                 <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-600 text-white shadow-lg group-hover:scale-105 transition-transform">
                   <Upload className="h-8 w-8" />
                 </div>
-                <h3 className="text-base font-bold text-slate-800">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h3 className="text-base font-bold text-slate-800">
                   Drop Legal Documents Here, or <span className="text-emerald-700 underline"><InterfaceText source="Browse Files" /></span>
                 </h3>
-                <p className="mt-1 text-xs text-slate-500 max-w-lg">
-                  Supported: PDF, DOCX, XLSX/CSV, TXT, JPG, PNG, multipage TIFF and WebP. Convert legacy DOC to DOCX or PDF. OCR runs locally; keep this tab open until review is ready.
-                </p>
+                  <InfoHint className="text-slate-500">Supported: PDF, DOCX, XLSX/CSV, TXT, JPG, PNG, multipage TIFF and WebP. Convert legacy DOC to DOCX or PDF. OCR runs locally; keep this tab open until review is ready.</InfoHint>
+                </div>
 
                 <div className="mt-4 flex flex-wrap justify-center gap-2">
                   <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 border border-blue-200">
@@ -715,12 +716,12 @@ export const LegalSmartImportModal: React.FC<LegalSmartImportModalProps> = ({
                   <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-xs">
                     <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3">
                       <div>
-                        <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
                           Detected Articles ({activeDetection.articles.length}) & Sections ({activeDetection.totalSectionsCount})
                         </h4>
-                        <p className="text-[11px] text-slate-500">
-                          Each section is mapped into a separate queryable database record.
-                        </p>
+                          <InfoHint className="text-slate-500">Each section is mapped into a separate queryable database record.</InfoHint>
+                        </div>
                       </div>
                     </div>
 

@@ -17,6 +17,7 @@ import {
   HelpCircle,
 } from 'lucide-react';
 import { ASFRegulatoryDocument, LegalArticle, LegalArticleSection, LegalDocumentCategory, LegalDocumentStatus } from '../../types';
+import { InfoHint } from '../common/InfoHint';
 
 interface LegalDocumentEditModalProps {
   isOpen: boolean;
@@ -273,12 +274,12 @@ export const LegalDocumentEditModal: React.FC<LegalDocumentEditModalProps> = ({
               <Scale className="w-5 h-5 text-emerald-200" />
             </div>
             <div>
-              <h3 className="text-sm font-bold tracking-tight">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h3 className="text-sm font-bold tracking-tight">
                 {isEditMode ? `Edit Legal Decree: ${officialNumber}` : 'Create New Legal Decree / Ordinance / Resolution'}
               </h3>
-              <p className="text-xs text-emerald-300">
-                Official Hinunangan Livestock & ASF Legal Decrees Management System
-              </p>
+                <InfoHint className="text-emerald-300">Official Hinunangan Livestock & ASF Legal Decrees Management System</InfoHint>
+              </div>
             </div>
           </div>
           <button

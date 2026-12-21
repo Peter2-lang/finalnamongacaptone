@@ -59,6 +59,7 @@ import {
   AUTOGEN_PRESETS,
   getBarangayCode,
 } from '../../utils/autoGenFieldUtils';
+import { InfoHint } from '../common/InfoHint';
 
 interface RegistryFormCustomizerProps {
   barangays?: Barangay[];
@@ -1823,10 +1824,10 @@ export const RegistryFormCustomizer: React.FC<RegistryFormCustomizerProps> = ({
             </div>
 
             <div className="text-center space-y-1.5">
-              <h3 className="text-xl font-bold text-stone-900">Publish Registry Form?</h3>
-              <p className="text-xs text-stone-500 leading-relaxed max-w-sm mx-auto">
-                Your customized registration form will be used for new registry submissions by Municipal Agriculture Office staff and Barangay Focal Persons.
-              </p>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h3 className="text-xl font-bold text-stone-900">Publish Registry Form?</h3>
+                <InfoHint className="text-stone-500">Your customized registration form will be used for new registry submissions by Municipal Agriculture Office staff and Barangay Focal Persons.</InfoHint>
+              </div>
             </div>
 
             <div className="p-3 bg-stone-50 rounded-2xl border border-stone-200 text-xs text-stone-600 space-y-1">

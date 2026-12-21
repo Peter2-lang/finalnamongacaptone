@@ -23,6 +23,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { LandingCmsConfig } from '../../../types/landingCms';
+import { InfoHint } from '../../common/InfoHint';
 
 export type ViewMode = 'split' | 'editor' | 'preview';
 export type DeviceMode = 'desktop' | 'tablet' | 'mobile';
@@ -73,9 +74,12 @@ export const LandingCmsHeader: React.FC<LandingCmsHeaderProps> = ({
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h1 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">
                   Landing Page Management
                 </h1>
+                  <InfoHint className="text-slate-500">Configure the municipal public landing website, official institutional insignias, hero banner, and citizen services.</InfoHint>
+                </div>
                 <span
                   className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold tracking-wide transition ${
                     hasUnsavedChanges
@@ -91,9 +95,6 @@ export const LandingCmsHeader: React.FC<LandingCmsHeaderProps> = ({
                   {hasUnsavedChanges ? 'Draft (Unsaved Changes)' : 'Published Live'}
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Configure the municipal public landing website, official institutional insignias, hero banner, and citizen services.
-              </p>
             </div>
           </div>
         </div>
@@ -291,10 +292,10 @@ export const LandingCmsHeader: React.FC<LandingCmsHeaderProps> = ({
               </span>
               <span className="text-xs text-slate-400 font-medium">Header · Hero · Certificates</span>
             </div>
-            <h3 className="text-base font-black text-slate-900">Official Branding & Insignias</h3>
-            <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-              Control the official Hinunangan Municipal Seal, DA RFO VIII Emblem, and SLSU University Seal displayed across the citizen portal and official certificates.
-            </p>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h3 className="text-base font-black text-slate-900">Official Branding & Insignias</h3>
+              <InfoHint className="text-slate-600">Control the official Hinunangan Municipal Seal, DA RFO VIII Emblem, and SLSU University Seal displayed across the citizen portal and official certificates.</InfoHint>
+            </div>
             <div className="flex flex-wrap items-center gap-2 mt-3.5">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" /> Hinunangan Seal
@@ -329,10 +330,10 @@ export const LandingCmsHeader: React.FC<LandingCmsHeaderProps> = ({
               </span>
               <span className="text-xs text-slate-400 font-medium">{mediaCount} Total Assets</span>
             </div>
-            <h3 className="text-base font-black text-slate-900">Photo & Media Library Settings</h3>
-            <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-              Upload, preview, and organize high-resolution photography for farm cluster inspection showcases, hero backdrops, veterinary clinics, and extension galleries.
-            </p>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h3 className="text-base font-black text-slate-900">Photo & Media Library Settings</h3>
+              <InfoHint className="text-slate-600">Upload, preview, and organize high-resolution photography for farm cluster inspection showcases, hero backdrops, veterinary clinics, and extension galleries.</InfoHint>
+            </div>
             <div className="flex flex-wrap items-center gap-2 mt-3.5">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold">
                 <span className="w-1.5 h-1.5 rounded-full bg-blue-600" /> Hero & Backgrounds

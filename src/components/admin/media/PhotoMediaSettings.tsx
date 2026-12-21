@@ -48,6 +48,7 @@ import { AccessDenied403 } from './AccessDenied403';
 import { InsigniaCard } from './InsigniaCard';
 import { SealDA, SealMunicipality, SealTaskForce, SealSLSU, SealExtension, OfficialSealBadge } from '../../common/OfficialSeals';
 import { LiveLandingPreview } from '../landing/LiveLandingPreview';
+import { InfoHint } from '../../common/InfoHint';
 
 interface PhotoMediaSettingsProps {
   currentUserRole?: string;
@@ -607,13 +608,13 @@ const PhotoMediaSettingsContent: React.FC<PhotoMediaSettingsProps> = ({onNavigat
               <Lock className="w-3.5 h-3.5" />
               <span>ADMINISTRATOR ACCESS ONLY • DA HINUNANGAN MAO</span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white flex items-center gap-3">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white flex items-center gap-3">
               <ImageIcon className="w-8 h-8 text-emerald-400" />
               <span>Photo & Media Settings</span>
             </h1>
-            <p className="text-emerald-100/80 text-xs sm:text-sm max-w-2xl font-normal leading-relaxed">
-              Manage all images, logos, emblems, backgrounds, videos, and media displayed on the public website.
-            </p>
+              <InfoHint className="text-emerald-100/80">Manage all images, logos, emblems, backgrounds, videos, and media displayed on the public website.</InfoHint>
+            </div>
           </div>
 
           {/* Top 3 Required Action Buttons (Req #2) */}
@@ -769,12 +770,12 @@ const PhotoMediaSettingsContent: React.FC<PhotoMediaSettingsProps> = ({onNavigat
                 <ShieldCheck className="w-3.5 h-3.5" />
                 <span>Configured Official Insignias & Seals (Admin Only)</span>
               </div>
-              <h2 className="text-xl font-bold text-stone-900 mt-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2 className="text-xl font-bold text-stone-900 mt-1">
                 Official Institutional Seals & Emblems
               </h2>
-              <p className="text-xs text-stone-500">
-                Change, replace, or customize each official insignia (DA, LGU Hinunangan, SLSU, Extension Center, and ASF Task Force) independently with direct device import or image links.
-              </p>
+                <InfoHint className="text-stone-500">Change, replace, or customize each official insignia (DA, LGU Hinunangan, SLSU, Extension Center, and ASF Task Force) independently with direct device import or image links.</InfoHint>
+              </div>
             </div>
             <button
               type="button"
@@ -818,10 +819,10 @@ const PhotoMediaSettingsContent: React.FC<PhotoMediaSettingsProps> = ({onNavigat
                 <ImageIcon className="w-3.5 h-3.5" />
                 <span>Section 5: Portal Aesthetic</span>
               </div>
-              <h2 className="text-xl font-bold text-stone-900 mt-1"><InterfaceText source="Interface Background Photo" /></h2>
-              <p className="text-xs text-stone-500">
-                Configure background photos, device targets, overlays, brightness, and real-time blur for the portal.
-              </p>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2 className="text-xl font-bold text-stone-900 mt-1"><InterfaceText source="Interface Background Photo" /></h2>
+                <InfoHint className="text-stone-500">Configure background photos, device targets, overlays, brightness, and real-time blur for the portal.</InfoHint>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -1143,10 +1144,10 @@ const PhotoMediaSettingsContent: React.FC<PhotoMediaSettingsProps> = ({onNavigat
                 <GraduationCap className="w-3.5 h-3.5" />
                 <span>Section 6: Academic & Research Partner</span>
               </div>
-              <h2 className="text-xl font-bold text-stone-900 mt-1">SLSU Extension Center & Emblems</h2>
-              <p className="text-xs text-stone-500">
-                Southern Leyte State University (SLSU) Extension Center photos, research facility media, and academic seals.
-              </p>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2 className="text-xl font-bold text-stone-900 mt-1">SLSU Extension Center & Emblems</h2>
+                <InfoHint className="text-stone-500">Southern Leyte State University (SLSU) Extension Center photos, research facility media, and academic seals.</InfoHint>
+              </div>
             </div>
 
             <button
@@ -1599,10 +1600,10 @@ const PhotoMediaSettingsContent: React.FC<PhotoMediaSettingsProps> = ({onNavigat
                 <Share2 className="w-3.5 h-3.5" />
                 <span>Section 17: Social Platforms & Advisories</span>
               </div>
-              <h2 className="text-xl font-bold text-stone-900 mt-1">Social Media Images & Advisories</h2>
-              <p className="text-xs text-stone-500">
-                Manage branding assets for Facebook, Instagram, YouTube, TikTok, and X (Twitter).
-              </p>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2 className="text-xl font-bold text-stone-900 mt-1">Social Media Images & Advisories</h2>
+                <InfoHint className="text-stone-500">Manage branding assets for Facebook, Instagram, YouTube, TikTok, and X (Twitter).</InfoHint>
+              </div>
             </div>
             <button
               type="button"
@@ -1682,8 +1683,10 @@ const PhotoMediaSettingsContent: React.FC<PhotoMediaSettingsProps> = ({onNavigat
                   <Upload className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-bold text-stone-900">Upload Media File</h3>
-                  <p className="text-xs text-stone-500">Add logos, municipal seals, backgrounds, and gallery photos.</p>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h3 className="text-lg font-bold text-stone-900">Upload Media File</h3>
+                    <InfoHint className="text-stone-500">Add logos, municipal seals, backgrounds, and gallery photos.</InfoHint>
+                  </div>
                 </div>
               </div>
               <button
@@ -1879,8 +1882,10 @@ const PhotoMediaSettingsContent: React.FC<PhotoMediaSettingsProps> = ({onNavigat
                   <Sliders className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-bold text-stone-900">Media Details & Adjustments</h3>
-                  <p className="text-xs text-stone-500">Fine-tune image brightness, contrast, scale, and placement.</p>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h3 className="text-lg font-bold text-stone-900">Media Details & Adjustments</h3>
+                    <InfoHint className="text-stone-500">Fine-tune image brightness, contrast, scale, and placement.</InfoHint>
+                  </div>
                 </div>
               </div>
               <button

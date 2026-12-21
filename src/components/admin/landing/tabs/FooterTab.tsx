@@ -19,6 +19,7 @@ import {
   Save,
 } from 'lucide-react';
 import { FooterColumnItem, FooterLogoItem, LandingCmsConfig } from '../../../../types/landingCms';
+import { InfoHint } from '../../../common/InfoHint';
 
 interface FooterTabProps {
   config: LandingCmsConfig;
@@ -234,10 +235,10 @@ export const FooterTab: React.FC<FooterTabProps> = ({ config, onChange, onOpenMe
               <ImageIcon className="w-4 h-4 text-emerald-700" />
             </div>
             <div>
-              <h3 className="font-bold text-stone-900 text-sm">Footer Logo Management (Footer Only)</h3>
-              <p className="text-[11px] text-stone-500">
-                Manage and add official logos displayed exclusively at the bottom of the landing page.
-              </p>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h3 className="font-bold text-stone-900 text-sm">Footer Logo Management (Footer Only)</h3>
+                <InfoHint className="text-stone-500">Manage and add official logos displayed exclusively at the bottom of the landing page.</InfoHint>
+              </div>
             </div>
           </div>
 

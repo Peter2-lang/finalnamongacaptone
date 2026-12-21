@@ -3,6 +3,8 @@ import {createPortal} from 'react-dom';
 import {Building2, X} from 'lucide-react';
 import {InterfaceText} from '../../i18n/interfaceText';
 import type {Barangay, SwineRecord, UserAccount} from '../../types';
+import { InfoHint } from '../common/InfoHint';
+
 const SwineForm = lazy(() => import('../registry/SwineForm').then(module => ({default: module.SwineForm})));
 
 interface SwineFarmRegistrationModalProps {
@@ -33,8 +35,10 @@ export const SwineFarmRegistrationModal: React.FC<SwineFarmRegistrationModalProp
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <div className="rounded-2xl border border-emerald-400/30 bg-emerald-500/20 p-2 text-emerald-300"><Building2 className="h-6 w-6" /></div>
             <div className="min-w-0">
-              <h2 className="text-base font-black tracking-tight text-white sm:text-xl"><InterfaceText source="Swine Farm Registration" /></h2>
-              <p className="text-xs text-emerald-200">DA Hinunangan Municipal Swine Registry &amp; Biosecurity Form</p>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2 className="text-base font-black tracking-tight text-white sm:text-xl"><InterfaceText source="Swine Farm Registration" /></h2>
+                <InfoHint className="text-emerald-200">DA Hinunangan Municipal Swine Registry &amp; Biosecurity Form</InfoHint>
+              </div>
             </div>
           </div>
           <button type="button" onClick={onClose} aria-label="Close swine farm registration" className="cursor-pointer rounded-full p-1.5 text-emerald-200 transition hover:bg-white/10 hover:text-white"><X className="h-5 w-5" /></button>

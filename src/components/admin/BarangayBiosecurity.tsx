@@ -29,6 +29,7 @@ import { storageService } from '../../services/storageService';
 import { biosecurityApi } from '../../services/api';
 import { printDocument } from '../../utils/printUtils';
 import { checklistScore, latestAudit, summarizeBarangay, CHECKLIST_ITEMS } from '../../utils/biosecuritySummary';
+import { InfoHint } from '../common/InfoHint';
 
 interface BarangayBiosecurityProps {
   barangays: Barangay[];
@@ -412,12 +413,12 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
         
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-3 max-w-2xl">
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
               Barangay Biosecurity & ASF Zone Protection
             </h1>
-            <p className="text-sm text-emerald-100/80 leading-relaxed">
-              Standardized biosecurity compliance audit for all 40 Hinunangan barangays, disinfectant barrier checkpoints, swill-feeding prohibitions, and rapid outbreak isolation.
-            </p>
+              <InfoHint className="text-emerald-100/80">Standardized biosecurity compliance audit for all 40 Hinunangan barangays, disinfectant barrier checkpoints, swill-feeding prohibitions, and rapid outbreak isolation.</InfoHint>
+            </div>
 
             {/* Collapsible Barangay Selector */}
             <div className="pt-2" ref={barangayDropdownRef}>
@@ -710,10 +711,10 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
                 <Shield className="w-8 h-8 text-emerald-700" />
               </div>
               <div className="space-y-1.5 max-w-lg mx-auto">
-                <h2 className="text-xl font-bold text-stone-900">Select a Barangay to Inspect Biosecurity</h2>
-                <p className="text-xs text-stone-500 leading-relaxed">
-                  African Swine Fever zone protection, bio-exclusion protocols, and registered livestock counts are tracked per barangay. Use the selector above or button below to view a specific barangay dossier.
-                </p>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h2 className="text-xl font-bold text-stone-900">Select a Barangay to Inspect Biosecurity</h2>
+                  <InfoHint className="text-stone-500">African Swine Fever zone protection, bio-exclusion protocols, and registered livestock counts are tracked per barangay. Use the selector above or button below to view a specific barangay dossier.</InfoHint>
+                </div>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
                 <button
@@ -1131,10 +1132,10 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
           <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h3 className="text-base font-bold text-stone-900">Disinfection &amp; Quarantine Checkpoints</h3>
-                <p className="text-xs text-stone-500">
-                  From each barangay's latest saved audit: whether a vehicle disinfection station and a quarantine checkpoint were found operating. Update them by conducting an audit.
-                </p>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h3 className="text-base font-bold text-stone-900">Disinfection &amp; Quarantine Checkpoints</h3>
+                  <InfoHint className="text-stone-500">From each barangay's latest saved audit: whether a vehicle disinfection station and a quarantine checkpoint were found operating. Update them by conducting an audit.</InfoHint>
+                </div>
               </div>
               <div className="flex flex-wrap gap-2 text-[11px] font-bold">
                 <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-emerald-800">{checkpointRows.filter(row => row.vehicle && row.quarantine).length} with both</span>
@@ -1186,8 +1187,10 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
         <div className="bg-white rounded-2xl border border-stone-200 shadow-xs overflow-hidden">
           <div className="p-4 border-b border-stone-100 flex items-center justify-between">
             <div>
-              <h3 className="font-bold text-stone-900 text-sm">Biosecurity Incidents & Animal Movement Interceptions</h3>
-              <p className="text-xs text-stone-500">Official log of suspected hog fever reports, illegal transport entries, and corrective actions</p>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h3 className="font-bold text-stone-900 text-sm">Biosecurity Incidents & Animal Movement Interceptions</h3>
+                <InfoHint className="text-stone-500">Official log of suspected hog fever reports, illegal transport entries, and corrective actions</InfoHint>
+              </div>
             </div>
             <button
               onClick={() => setIsIncidentModalOpen(true)}
@@ -1268,10 +1271,10 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
           <div className="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-stone-200 overflow-hidden my-8 animate-in fade-in zoom-in-95">
             <div className="p-5 bg-gradient-to-r from-emerald-900 to-teal-900 text-white flex items-center justify-between">
               <div>
-                <h3 className="font-bold text-lg">Conduct Barangay Biosecurity Audit</h3>
-                <p className="text-xs text-emerald-200">
-                  DA-BAI National African Swine Fever Prevention & Bio-exclusion Standard
-                </p>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h3 className="font-bold text-lg">Conduct Barangay Biosecurity Audit</h3>
+                  <InfoHint className="text-emerald-200">DA-BAI National African Swine Fever Prevention & Bio-exclusion Standard</InfoHint>
+                </div>
               </div>
               <button
                 onClick={() => setIsAuditModalOpen(false)}
@@ -1583,8 +1586,10 @@ export const BarangayBiosecurity: React.FC<BarangayBiosecurityProps> = ({
           <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-stone-200 overflow-hidden my-8 animate-in fade-in zoom-in-95">
             <div className="p-5 bg-gradient-to-r from-emerald-900 to-teal-900 text-white flex items-center justify-between">
               <div>
-                <h3 className="font-bold text-lg">Broadcast Biosecurity Advisory</h3>
-                <p className="text-xs text-emerald-200">Send direct notifications to focal persons and field raisers</p>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h3 className="font-bold text-lg">Broadcast Biosecurity Advisory</h3>
+                  <InfoHint className="text-emerald-200">Send direct notifications to focal persons and field raisers</InfoHint>
+                </div>
               </div>
               <button
                 onClick={() => setIsAdvisoryModalOpen(false)}

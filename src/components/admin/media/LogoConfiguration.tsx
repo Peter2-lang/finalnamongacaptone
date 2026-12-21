@@ -37,6 +37,7 @@ import {
   SealSLSU,
   SealExtension,
 } from '../../common/OfficialSeals';
+import { InfoHint } from '../../common/InfoHint';
 
 interface LogoConfigurationProps {
   onSaved?: () => void;
@@ -571,12 +572,12 @@ export const LogoConfiguration: React.FC<LogoConfigurationProps> = ({
               <Sparkles className="w-3.5 h-3.5 text-blue-400" />
               Administrative Seal & Logo Master Suite
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white flex items-center gap-3">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white flex items-center gap-3">
               🎨 Logo Configuration
             </h1>
-            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Manage, import from device, replace, preview, and configure every institutional emblem, municipal seal, and application logo across the DA Hinunangan Portal in real time.
-            </p>
+              <InfoHint className="text-slate-300">Manage, import from device, replace, preview, and configure every institutional emblem, municipal seal, and application logo across the DA Hinunangan Portal in real time.</InfoHint>
+            </div>
           </div>
 
           {/* Quick Action Buttons */}

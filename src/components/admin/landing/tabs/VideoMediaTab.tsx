@@ -23,6 +23,7 @@ import {
   HelpCircle,
 } from 'lucide-react';
 import { LandingCmsConfig, VideoItem } from '../../../../types/landingCms';
+import { InfoHint } from '../../../common/InfoHint';
 
 interface VideoMediaTabProps {
   config: LandingCmsConfig;
@@ -304,10 +305,10 @@ export const VideoMediaTab: React.FC<VideoMediaTabProps> = ({
       <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-2xs space-y-4">
         <div className="flex items-center justify-between border-b pb-3 border-stone-100 flex-wrap gap-2">
           <div>
-            <h3 className="font-bold text-stone-900 text-sm">Educational & Extension Videos</h3>
-            <p className="text-[11px] text-stone-500">
-              Manage video tutorials, demonstrations, and online learning clips shown on the landing page.
-            </p>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h3 className="font-bold text-stone-900 text-sm">Educational & Extension Videos</h3>
+              <InfoHint className="text-stone-500">Manage video tutorials, demonstrations, and online learning clips shown on the landing page.</InfoHint>
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
@@ -638,10 +639,10 @@ export const VideoMediaTab: React.FC<VideoMediaTabProps> = ({
                   <UploadCloud className="w-4 h-4 text-emerald-700" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-stone-900 text-sm">Import Video to Landing Page</h3>
-                  <p className="text-[11px] text-stone-500">
-                    Import from YouTube, device storage, official DA extension catalog, or media library
-                  </p>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h3 className="font-bold text-stone-900 text-sm">Import Video to Landing Page</h3>
+                    <InfoHint className="text-stone-500">Import from YouTube, device storage, official DA extension catalog, or media library</InfoHint>
+                  </div>
                 </div>
               </div>
               <button

@@ -27,6 +27,7 @@ import { DynamicCertificateView } from './DynamicCertificateView';
 import { certificatesApi, moduleDataApi } from '../../services/api';
 import { replaceTemplatePlaceholders } from '../../utils/templateReplacer';
 import { calculateSwineAge } from '../../utils/swineRegistryLogic';
+import { InfoHint } from '../common/InfoHint';
 
 interface CreateCertificateModalProps {
   isOpen: boolean;
@@ -560,12 +561,12 @@ export const CreateCertificateModal: React.FC<CreateCertificateModalProps> = ({
               <FileCheck className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-black tracking-tight">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2 className="text-base font-black tracking-tight">
                 {isEditMode ? 'Edit Official Barangay Certification' : 'Create & Issue Official Barangay Certification'}
               </h2>
-              <p className="text-xs text-slate-400">
-                Dynamic multi-barangay templates • Official layout & header format support
-              </p>
+                <InfoHint className="text-slate-400">Dynamic multi-barangay templates • Official layout & header format support</InfoHint>
+              </div>
             </div>
           </div>
 

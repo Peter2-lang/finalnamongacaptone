@@ -7,6 +7,7 @@ import { downloadCsv } from '../../utils/exportEncoding';
 import { Barangay, UserAccount, UserRole } from '../../types';
 import { accountsApi } from '../../services/api';
 import { ConfirmDialog } from '../common/ConfirmDialog';
+import { InfoHint } from '../common/InfoHint';
 
 interface ManageAccountsProps {
   users: UserAccount[];
@@ -208,11 +209,11 @@ export const ManageAccounts: React.FC<ManageAccountsProps> = ({ users, barangays
         <div>
           <div className="flex items-center gap-2">
             <Users className="w-5 h-5 text-emerald-700" />
-            <h2 className="text-xl font-bold text-stone-900">Manage System Accounts & Access</h2>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h2 className="text-xl font-bold text-stone-900">Manage System Accounts & Access</h2>
+              <InfoHint className="text-stone-500">Create and manage accounts for Agricultural Extension Focal Persons, Meat Agents/Traders, and System Administrators.</InfoHint>
+            </div>
           </div>
-          <p className="text-xs text-stone-500 mt-0.5">
-            Create and manage accounts for Agricultural Extension Focal Persons, Meat Agents/Traders, and System Administrators.
-          </p>
         </div>
 
         {(currentUser?.role === 'super_admin' || currentUser?.role === 'admin') && <button

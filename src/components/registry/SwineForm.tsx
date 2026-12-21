@@ -94,6 +94,7 @@ import {
   isValidPigIdTag,
   FARM_SCALE_RULES,
 } from '../../utils/swineRegistryLogic';
+import { InfoHint } from '../common/InfoHint';
 
 interface SwineFormProps {
   barangays: Barangay[];
@@ -2771,12 +2772,12 @@ export const SwineForm: React.FC<SwineFormProps> = ({
           <span className="text-xs font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
             <Layers className="w-4 h-4" /> Official DA Registry Form & Biosecurity Protocol
           </span>
-          <h2 className="text-xl sm:text-2xl font-black mt-1">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <h2 className="text-xl sm:text-2xl font-black mt-1">
             {initialData ? `Edit Swine Record: ${pigIdTag}` : 'Register Farmer & Swine Data'}
           </h2>
-          <p className="text-xs text-emerald-200/90 mt-1 max-w-2xl leading-relaxed">
-            Standardized registration including <strong>GIS Pen Coordinates & Setback Buffers</strong>, <strong>Automated Age/Category Matrix</strong>, and adherence to <strong>Southern Leyte Provincial Ordinance 2021-018</strong> & <strong>Hinunangan Municipal EO No. 12-2023</strong>.
-          </p>
+            <InfoHint className="text-emerald-200/90">Standardized registration including <strong>GIS Pen Coordinates & Setback Buffers</strong>, <strong>Automated Age/Category Matrix</strong>, and adherence to <strong>Southern Leyte Provincial Ordinance 2021-018</strong> & <strong>Hinunangan Municipal EO No. 12-2023</strong>.</InfoHint>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

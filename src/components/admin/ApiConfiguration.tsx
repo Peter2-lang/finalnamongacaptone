@@ -20,6 +20,7 @@ import {
   Check,
 } from 'lucide-react';
 import { storageService } from '../../services/storageService';
+import { InfoHint } from '../common/InfoHint';
 
 export const ApiConfiguration: React.FC = () => {
   const [apiBaseUrl, setApiBaseUrl] = useState(() => {
@@ -124,13 +125,13 @@ export const ApiConfiguration: React.FC = () => {
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
               <span>Super Administrator Exclusive</span>
             </div>
-            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white flex items-center gap-2.5">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white flex items-center gap-2.5">
               <Server className="w-6 h-6 text-emerald-400" />
               <span>API & External Services Configuration</span>
             </h1>
-            <p className="text-xs sm:text-sm text-emerald-200/80 max-w-2xl leading-relaxed">
-              Manage core backend API gateways, Google Maps Platform credentials, GIS tile endpoints, and real-time integration webhooks for the municipality.
-            </p>
+              <InfoHint className="text-emerald-200/80">Manage core backend API gateways, Google Maps Platform credentials, GIS tile endpoints, and real-time integration webhooks for the municipality.</InfoHint>
+            </div>
           </div>
 
           <div className="flex items-center gap-2 self-start sm:self-center">

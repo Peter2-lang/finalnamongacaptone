@@ -30,6 +30,7 @@ import {
   SealSLSU,
   SealExtension,
 } from '../../common/OfficialSeals';
+import { InfoHint } from '../../common/InfoHint';
 
 interface InsigniaCardProps {
   logo: OfficialLogoItem;
@@ -408,12 +409,12 @@ export const InsigniaCard: React.FC<InsigniaCardProps> = ({
                   <ShieldCheck className="w-3 h-3" />
                   <span>Configured Official Insignia Editor</span>
                 </div>
-                <h3 className="text-base sm:text-lg font-black text-white leading-tight">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h3 className="text-base sm:text-lg font-black text-white leading-tight">
                   Change Image: {logo.name}
                 </h3>
-                <p className="text-emerald-100/70 text-xs">
-                  {logo.institution} • Changes apply immediately to public portal.
-                </p>
+                  <InfoHint className="text-emerald-100/70">{logo.institution} • Changes apply immediately to public portal.</InfoHint>
+                </div>
               </div>
 
               <button

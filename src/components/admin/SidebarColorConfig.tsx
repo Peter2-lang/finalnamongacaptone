@@ -30,6 +30,7 @@ import { SealDA, SealMunicipality, SealTaskForce, SealSLSU } from '../common/Off
 import { compressImageFile } from '../../utils/imageCompressor';
 import { settingsApi } from '../../services/api';
 import { getSidebarThemeStyles } from '../../utils/sidebarThemeStyles';
+import { InfoHint } from '../common/InfoHint';
 
 export interface EmblemPresetItem {
   id: string;
@@ -321,13 +322,13 @@ export const SidebarColorConfig: React.FC<SidebarColorConfigProps> = ({
           <div className="bg-white rounded-3xl p-6 border border-stone-200 shadow-xs space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 pb-4">
               <div>
-                <h2 className="text-base font-bold text-stone-900 flex items-center gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h2 className="text-base font-bold text-stone-900 flex items-center gap-2">
                   <Camera className="w-4 h-4 text-emerald-600" />
                   <span>Sidebar Logo Configuration</span>
                 </h2>
-                <p className="text-xs text-stone-500 mt-0.5">
-                  Change the single emblem displayed at the top of the sidebar rail across the portal.
-                </p>
+                  <InfoHint className="text-stone-500">Change the single emblem displayed at the top of the sidebar rail across the portal.</InfoHint>
+                </div>
               </div>
 
               {theme.logoUrl && (
@@ -781,13 +782,13 @@ export const SidebarColorConfig: React.FC<SidebarColorConfigProps> = ({
           <div className="bg-white rounded-3xl p-6 border border-stone-200 shadow-xs space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-base font-bold text-stone-900 flex items-center gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h2 className="text-base font-bold text-stone-900 flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-amber-500" />
                   <span>Preset Themes</span>
                 </h2>
-                <p className="text-xs text-stone-500 mt-0.5">
-                  Select a pre-calibrated color palette or fine-tune individual values.
-                </p>
+                  <InfoHint className="text-stone-500">Select a pre-calibrated color palette or fine-tune individual values.</InfoHint>
+                </div>
               </div>
               <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-stone-100 text-stone-600">
                 Active: <strong className="text-stone-900">{theme.name || translateInterfaceText("Custom")}</strong>
@@ -842,13 +843,13 @@ export const SidebarColorConfig: React.FC<SidebarColorConfigProps> = ({
           {/* Detailed Color Pickers */}
           <div className="bg-white rounded-3xl p-6 border border-stone-200 shadow-xs space-y-4">
             <div className="border-b border-stone-100 pb-3">
-              <h2 className="text-base font-bold text-stone-900 flex items-center gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2 className="text-base font-bold text-stone-900 flex items-center gap-2">
                 <Sliders className="w-4 h-4 text-blue-600" />
                 <span>Fine-Tuned Color Controls</span>
               </h2>
-              <p className="text-xs text-stone-500 mt-0.5">
-                Adjust each color token using the interactive color wheel or type a hexadecimal color code.
-              </p>
+                <InfoHint className="text-stone-500">Adjust each color token using the interactive color wheel or type a hexadecimal color code.</InfoHint>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

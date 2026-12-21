@@ -65,6 +65,7 @@ import {
 } from '../../utils/columnMatcher';
 import { getFieldKey } from '../../utils/registryFieldUtils';
 import { classifyFarmScale, isValidPigIdTag } from '../../utils/swineRegistryLogic';
+import { InfoHint } from '../common/InfoHint';
 
 interface ImportSwineModalProps {
   isOpen: boolean;
@@ -857,10 +858,10 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
                 <div className="flex items-center gap-3">
                   <Info className="w-5 h-5 text-emerald-700 shrink-0" />
                   <div>
-                    <h4 className="text-xs font-bold text-stone-900">Need the official DA Hinunangan registry template?</h4>
-                    <p className="text-[11px] text-stone-500">
-                      Download a pre-formatted Excel or CSV template generated from your active registry schema, including all required indicators (*).
-                    </p>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <h4 className="text-xs font-bold text-stone-900">Need the official DA Hinunangan registry template?</h4>
+                      <InfoHint className="text-stone-500">Download a pre-formatted Excel or CSV template generated from your active registry schema, including all required indicators (*).</InfoHint>
+                    </div>
                   </div>
                 </div>
 
@@ -935,13 +936,13 @@ export const ImportSwineModal: React.FC<ImportSwineModalProps> = ({
               <div className="bg-white border border-stone-200 rounded-2xl overflow-hidden shadow-2xs">
                 <div className="p-4 bg-stone-50 border-b border-stone-200 flex items-center justify-between">
                   <div>
-                    <h3 className="text-xs font-bold text-stone-900 flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <h3 className="text-xs font-bold text-stone-900 flex items-center gap-2">
                       <Columns className="w-4 h-4 text-emerald-700" />
                       Detected Columns in Spreadsheet ({mappings.length})
                     </h3>
-                    <p className="text-[11px] text-stone-500">
-                      Review column matches, configure new custom fields, and customize translations for Bisaya & Filipino.
-                    </p>
+                      <InfoHint className="text-stone-500">Review column matches, configure new custom fields, and customize translations for Bisaya & Filipino.</InfoHint>
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-2 text-xs">

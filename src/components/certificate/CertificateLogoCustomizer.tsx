@@ -23,6 +23,7 @@ import {
 } from '../common/OfficialSeals';
 import { HINUNANGAN_BARANGAYS } from '../../data/barangays';
 import { mediaApi } from '../../services/api';
+import { InfoHint } from '../common/InfoHint';
 
 export interface CertificateLogoSettings {
   leftLogoType: string;
@@ -210,12 +211,12 @@ export const CertificateLogoCustomizer: React.FC<CertificateLogoCustomizerProps>
               <Sliders className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-black text-slate-900">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h3 className="text-base font-black text-slate-900">
                 Official Seals & Logo Customizer
               </h3>
-              <p className="text-xs text-stone-500">
-                Configure screen display, print seals, background watermarks, and header info
-              </p>
+                <InfoHint className="text-stone-500">Configure screen display, print seals, background watermarks, and header info</InfoHint>
+              </div>
             </div>
           </div>
           <button
