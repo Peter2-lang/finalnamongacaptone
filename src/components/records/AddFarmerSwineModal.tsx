@@ -29,6 +29,7 @@ export function buildFarmerRegistrationContext(farmerId: string, source: SwineRe
     penCapacity,
     autoCustomValues: { source_farmer_id: sourceFarmerId || farmerId },
     registrationBatchId,
+    defaultBreed: [source, ...newestFirst].map(record => (record.breed || '').trim()).find(value => value && value !== 'Not specified'),
   };
 }
 

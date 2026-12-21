@@ -122,8 +122,14 @@ export interface FarmerRegistrationContext {
   autoCustomValues?: Record<string, string>;
   /** One batch ID shared by every swine saved together. */
   registrationBatchId?: string;
+  /** Breed of the farmer's most recent swine, used as the starting value. */
+  defaultBreed?: string;
 }
 
+const DEFAULT_BREED_OPTIONS = ['Landrace x Large White', 'Landrace', 'Large White', 'Duroc', 'Pietrain', 'Native / Black Pig', 'Hybrid Cross / F1'];
+const OTHER_BREED = '__other__';
+/** "Landrace x Duroc", "Landrace × Duroc" or "Landrace, Duroc" -> ["Landrace", "Duroc"]. */
+export const splitBreedCross = (value: string) => (value || '').split(/\s+[x×]\s+|\s*,\s*/i).map(part => part.trim()).filter(Boolean);
 const autoFieldKey = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '');
 const AGE_TEXT_KEYS = new Set(['age', 'estimatedage', 'swineage', 'pigage', 'currentage']);
 const AGE_MONTH_KEYS = new Set(['agemonths', 'ageinmonths', 'estimatedagemonths', 'estimatedageinmonths', 'agemos', 'agemo']);
@@ -389,7 +395,8 @@ export const SwineForm: React.FC<SwineFormProps> = ({
   const [swineType, setSwineType] = useState<SwineType>(
     initialData?.swineType || autoDetermineSwineCategory(initialAgeDays, estimateWeightFromAgeDays(initialAgeDays), initialData?.gender || 'castrated')
   );
-  const [breed, setBreed] = useState(initialData?.breed || 'Landrace x Large White');
+  const [breed, setBreed] = useState(initialData?.breed || farmerContext?.defaultBreed || '');
+  const [breedOtherMode, setBreedOtherMode] = useState(false);
   const [gender, setGender] = useState<'male' | 'female' | 'castrated'>(initialData?.gender || 'castrated');
   // New swine are registered as healthy and not for sale until the raiser marks them ready.
   const [status, setStatus] = useState<SwineRecord['status']>(initialData?.status || 'healthy');
@@ -1193,39 +1200,153 @@ export const SwineForm: React.FC<SwineFormProps> = ({
       );
     }
 
-    // 12. Swine Breed (breed_select or fld_breed)
+    // 12. Swine Breed: follows the field type chosen in Registry Form Customization
+    //     dropdown / breed_select -> select list (+ Other), radio -> one choice (+ Other),
+    //     checkbox / multiselect -> several breeds saved as a cross ("Landrace x Duroc"), text -> free text.
     if (field.id === 'fld_breed' || field.type === 'breed_select') {
-      const breedOpts =
-        field.options && field.options.length > 0
-          ? field.options
-          : [
-              'Landrace x Large White',
-              'Landrace',
-              'Large White',
-              'Duroc',
-              'Pietrain',
-              'Native / Black Pig',
-              'Hybrid Cross / F1',
-            ];
+      const configured = (field.options || []).map(option => option.trim()).filter(Boolean);
+      const breedOpts = configured.length > 0 ? configured : DEFAULT_BREED_OPTIONS;
+      const mode = field.type === 'radio' ? 'radio'
+        : field.type === 'checkbox' || field.type === 'multiselect' ? 'multi'
+        : field.type === 'text' ? 'text'
+        : 'select';
+      const findOption = (value: string) => breedOpts.find(option => option.toLowerCase() === value.trim().toLowerCase());
+      const known = breed ? findOption(breed) : undefined;
+      const showOther = mode !== 'text' && mode !== 'multi' && (breedOtherMode || Boolean(breed && !known));
+      const labelId = `registry-${field.id}-label`;
+      const otherInput = (
+        <input
+          aria-label={`${registryFieldLabel(field)} (other)`}
+          required={field.required}
+          value={known ? '' : breed}
+          onChange={event => setBreed(event.target.value)}
+          placeholder="Type the breed"
+          className="mt-2 w-full px-3.5 py-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
+        />
+      );
+      const header = (
+        <label id={labelId} htmlFor={mode === 'select' || mode === 'text' ? `registry-${field.id}` : undefined} className="block font-bold text-stone-700 mb-1">
+          {registryFieldLabel(field)} {field.required && <span className="text-red-500">*</span>}
+        </label>
+      );
+      const help = field.helpText && <p className="text-[10px] text-stone-500 mt-1">{field.helpText}</p>;
+
+      if (mode === 'text') {
+        return (
+          <div key={field.id}>
+            {header}
+            <input
+              id={`registry-${field.id}`}
+              list={`breed-list-${field.id}`}
+              required={field.required}
+              value={breed}
+              onChange={e => setBreed(e.target.value)}
+              placeholder={field.placeholder || 'Type the breed'}
+              className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
+            />
+            <datalist id={`breed-list-${field.id}`}>
+              {breedOpts.map(option => <option key={option} value={option} />)}
+            </datalist>
+            {help}
+          </div>
+        );
+      }
+
+      if (mode === 'multi') {
+        const parts = splitBreedCross(breed);
+        const selected = breedOpts.filter(option => parts.some(part => part.toLowerCase() === option.toLowerCase()));
+        const others = parts.filter(part => !findOption(part));
+        const save = (nextSelected: string[], other: string) => {
+          const ordered = breedOpts.filter(option => nextSelected.includes(option));
+          const extra = splitBreedCross(other);
+          setBreed([...ordered, ...extra].join(' x '));
+        };
+        return (
+          <div key={field.id} className="sm:col-span-2">
+            {header}
+            <div role="group" aria-labelledby={labelId} className="flex flex-wrap gap-2">
+              {breedOpts.map(option => {
+                const checked = selected.includes(option);
+                return (
+                  <label key={option} className={`flex items-center gap-2 px-3 py-2 rounded-xl border cursor-pointer text-sm font-semibold transition ${checked ? 'bg-emerald-50 border-emerald-400 text-emerald-900' : 'bg-white border-stone-300 text-stone-700 hover:bg-stone-50'}`}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => save(checked ? selected.filter(item => item !== option) : [...selected, option], others.join(' x '))}
+                      className="w-4 h-4 accent-emerald-700"
+                    />
+                    {option}
+                  </label>
+                );
+              })}
+            </div>
+            <input
+              aria-label={`${registryFieldLabel(field)} (other)`}
+              value={others.join(' x ')}
+              onChange={event => save(selected, event.target.value)}
+              placeholder="Other breed (optional)"
+              className="mt-2 w-full px-3.5 py-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
+            />
+            {/* Keeps native required validation for the group. */}
+            <input tabIndex={-1} aria-hidden="true" className="sr-only" required={field.required} value={breed} onChange={() => {}} />
+            <p className="text-[10px] text-stone-500 mt-1">
+              {breed ? <>Saved as: <strong>{breed}</strong> (two or more breeds = crossbreed)</> : 'Tick every breed in the pig’s parentage.'}
+            </p>
+            {help}
+          </div>
+        );
+      }
+
+      if (mode === 'radio') {
+        return (
+          <div key={field.id} className="sm:col-span-2">
+            {header}
+            <div role="radiogroup" aria-labelledby={labelId} className="flex flex-wrap gap-2">
+              {[...breedOpts, OTHER_BREED].map(option => {
+                const checked = option === OTHER_BREED ? showOther : !showOther && known === option;
+                return (
+                  <label key={option} className={`flex items-center gap-2 px-3 py-2 rounded-xl border cursor-pointer text-sm font-semibold transition ${checked ? 'bg-emerald-50 border-emerald-400 text-emerald-900' : 'bg-white border-stone-300 text-stone-700 hover:bg-stone-50'}`}>
+                    <input
+                      type="radio"
+                      name={`registry-${field.id}`}
+                      required={field.required}
+                      checked={checked}
+                      onChange={() => {
+                        if (option === OTHER_BREED) { setBreedOtherMode(true); if (known) setBreed(''); }
+                        else { setBreedOtherMode(false); setBreed(option); }
+                      }}
+                      className="w-4 h-4 accent-emerald-700"
+                    />
+                    {option === OTHER_BREED ? 'Other' : option}
+                  </label>
+                );
+              })}
+            </div>
+            {showOther && otherInput}
+            {help}
+          </div>
+        );
+      }
+
       return (
         <div key={field.id}>
-          <label className="block font-bold text-stone-700 mb-1">
-            {registryFieldLabel(field)} {field.required && <span className="text-red-500">*</span>}
-          </label>
-          <input
-            list={`breed-list-${field.id}`}
+          {header}
+          <select
+            id={`registry-${field.id}`}
             required={field.required}
-            value={breed}
-            onChange={e => setBreed(e.target.value)}
-            placeholder={field.placeholder || 'Select or type breed'}
-            className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
-          />
-          <datalist id={`breed-list-${field.id}`}>
-            {breedOpts.map((b, i) => (
-              <option key={i} value={b} />
-            ))}
-          </datalist>
-          {field.helpText && <p className="text-[10px] text-stone-500 mt-1">{field.helpText}</p>}
+            value={showOther ? OTHER_BREED : known || ''}
+            onChange={event => {
+              if (event.target.value === OTHER_BREED) { setBreedOtherMode(true); if (known) setBreed(''); }
+              else { setBreedOtherMode(false); setBreed(event.target.value); }
+            }}
+            className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-hidden font-medium"
+          >
+            <option value="">{field.placeholder || 'Select breed…'}</option>
+            {breedOpts.map(option => <option key={option} value={option}>{option}</option>)}
+            <option value={OTHER_BREED}>Other (type the breed)</option>
+          </select>
+          {showOther && otherInput}
+          {help}
         </div>
       );
     }
@@ -2668,7 +2789,8 @@ export const SwineForm: React.FC<SwineFormProps> = ({
       asfZone: currentASFZone,
       biosecurityWarningAcknowledged: showBoarASFWarning ? biosecurityWarningAcknowledged : undefined,
       swineType,
-      breed,
+      // An empty breed is only possible when the Breed field is hidden; never guess one.
+      breed: breed.trim() || 'Not specified',
       birthDate,
       dateOfBirth: birthDate,
       date_of_birth: birthDate,

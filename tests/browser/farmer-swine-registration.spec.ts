@@ -16,6 +16,7 @@ const source = {
   pigIdTag: 'HIN-2026-0001',
   earTagNo: 'HIN-2026-0001',
   swineType: 'piglet',
+  breed: 'Landrace',
   status: 'healthy',
   readyToSell: true,
   isSynced: true,
